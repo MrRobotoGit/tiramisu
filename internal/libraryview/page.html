@@ -30,6 +30,15 @@
 .issue .sub { font-family: var(--mono); font-size: 10px; color: var(--ink3); }
 .issue .why { color: var(--ink2); font-size: 11px; }
 .issue .acts { display: flex; gap: 8px; justify-content: flex-end; }
+/* An action's outcome, under the buttons that started it (drawer, sheet or Needs attention row). */
+/* No lamp: lamps mean start readiness here. An error says it in accent text, as .err-text does. */
+.fb { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 4px; background: var(--well); }
+.fb .t { font-weight: 500; }
+.fb .d { font-size: 11px; color: var(--ink2); overflow-wrap: anywhere; }
+.fb.run .t { font-weight: 400; color: var(--ink2); }
+.fb.err .t { color: var(--accent-ink); }
+.issue .fb { grid-column: 1 / -1; }
+.rel + .fb, .fb + .rel { margin-top: 8px; }
 /* films */
 .films { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 16px; }
 .film { display: flex; flex-direction: column; gap: 6px; min-width: 0; cursor: pointer; text-align: left; border: 0; background: none; padding: 0; color: inherit; font: inherit; }
@@ -103,9 +112,6 @@
 .drawer .acts2 { display: flex; flex-direction: column; gap: 8px; }
 .drawer .acts2 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .drawer .acts2 .row .spacer { flex: 1; }
-#notices { display: flex; flex-direction: column; }
-#notices:empty { display: none; }
-#notices .rs-banner { margin-bottom: 8px; }
 .status.err { color: var(--accent-ink); }
 .lv-top { display: flex; flex-direction: column; gap: 20px; }
 /* The system's .input, large: the same well, hairline and ink focus, only bigger. */
@@ -235,7 +241,6 @@
 
     <div class="content">
 
-      <div id="notices" aria-live="polite"></div>
       <div class="lv-top">
         <h1 class="h1">Library</h1>
         <label class="input lg"><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.2 10.2l4 4" stroke="currentColor" stroke-width="1.5"/></svg><input type="search" id="filter" placeholder="Search the library, or find films, series and albums to add" autocomplete="off" aria-label="Search the library, or find titles to add"><span class="kbd">/</span></label>
@@ -483,7 +488,7 @@
     clearTimeout(timer);
     timer = setTimeout(() => { state.q = inp.value.trim(); relist(); }, 200);
     clearTimeout(addTimer);
-    addTimer = setTimeout(() => searchAdd(inp.value.trim()), 600);
+    addTimer = setTimeout(() => searchAdd(inp.value.trim()), 2000); // TMDB and MusicBrainz: only once typing stops
   }));
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeDrawer();
@@ -616,19 +621,25 @@
 
   // ----- actions: only what the Library API and the scheduler already do -----
   const jobNames = { movies: 'movie sync', tv: 'TV sync' };
-  // The Control Panel's notice (rs-banner): green when done, outlined in accent when not.
-  function banner(ok, title, detail) {
-    const b = document.createElement('div');
-    b.className = 'rs-banner ' + (ok ? 'ok' : 'err');
-    b.setAttribute('role', ok ? 'status' : 'alert');
-    b.innerHTML = `<span class="lamp${ok ? '' : ' err'}"></span><div class="txt"><div class="title"></div><div class="small"></div></div><button type="button" class="key" aria-label="Dismiss">✕</button>`;
-    b.querySelector('.title').textContent = title;
-    b.querySelector('.small').textContent = detail || '';
-    b.querySelector('.key').onclick = () => b.remove();
-    $('notices').prepend(b);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    if (ok) setTimeout(() => { b.classList.add('gone'); setTimeout(() => b.remove(), 400); }, 8000);
+  // An action's outcome goes right under the buttons that started it: one per drawer or row, kept until
+  // the drawer closes or another action replaces it. state: run | ok | err.
+  function feedback(src, state, title, detail) {
+    const scope = src.closest('#drawer, .issue') || src.parentElement;
+    scope.querySelectorAll('.fb').forEach(n => n.remove());
+    const el = document.createElement('div');
+    el.className = 'fb ' + state;
+    el.setAttribute('role', state === 'err' ? 'alert' : 'status');
+    el.innerHTML = '<span class="t"></span><span class="d"></span>';
+    el.querySelector('.t').textContent = title;
+    el.querySelector('.d').textContent = detail || '';
+    if (!detail) el.querySelector('.d').remove();
+    if (scope.classList.contains('issue')) scope.append(el);
+    else (src.closest('.acts, .acts2, .rel') || src).after(el);
+    return el;
   }
+  // After a removal the drawer or row keeps only the outcome: its buttons no longer apply.
+  const dropActions = src => (src.closest('#drawer, .issue') || src.parentElement).querySelectorAll('.acts, .acts2').forEach(n => n.remove());
+  const pending = (b, label) => { const was = b.innerHTML; b.disabled = true; b.textContent = label; return () => { b.disabled = false; b.innerHTML = was; }; };
   function confirmDialog(title, text, ok) {
     const dlg = $('confirm');
     $('confirm-title').textContent = title; $('confirm-text').textContent = text; $('confirm-ok').textContent = ok;
@@ -646,26 +657,28 @@
       return [busyRun ? `The ${jobNames[job]} is already running.` : `Could not start the ${jobNames[job]}: ${e.message}`, !busyRun];
     }
   }
-  async function remove(path, title, replace) {
+  async function remove(src, path, title, replace) {
     const ok = await confirmDialog(replace ? `Replace ${title}?` : `Remove ${title}?`,
       replace ? 'The current release is removed and blacklisted, then the movie sync looks for another one. Until it finds one the film is missing from the media server.'
               : 'The film leaves the library and its release is blacklisted. The movie sync can still add a different release of it.',
       replace ? 'Replace release' : 'Remove');
     if (!ok) return;
+    const undo = pending(src, replace ? 'Replacing…' : 'Removing…');
+    feedback(src, 'run', replace ? 'Removing the release…' : 'Removing from the library…');
     try {
       const r = await post('/api/library/remove', { path, blacklist: true });
-      closeDrawer();
       const warn = [...(r.warnings || []), ...(r.torrent_errors || [])];
       const details = [replace ? 'Release blacklisted' : 'Release blacklisted · the movie sync can add a different one'];
       let bad = warn.length > 0;
       if (replace) { const [m, e] = await runJob('movies'); details.push(m); bad = bad || e; }
       if (warn.length) details.push('Warnings: ' + warn.join(' '));
-      banner(!bad, replace ? `${title}: release replaced` : `${title} removed`, details.join(' · '));
-      load(true);
-    } catch (e) { banner(false, `Could not ${replace ? 'replace' : 'remove'} ${title}`, e.message); }
+      feedback(src, bad ? 'err' : 'ok', replace ? 'Release replaced' : 'Removed from the library', details.join(' · '));
+      dropActions(src);
+      if (src.closest('#drawer')) load(true);
+    } catch (e) { undo(); feedback(src, 'err', `Could not ${replace ? 'replace' : 'remove'} ${title}`, e.message); }
   }
   const seasonsTxt = ss => !ss || !ss.length ? '' : ss.length === 1 ? `S${String(ss[0]).padStart(2, '0')}` : `S${String(ss[0]).padStart(2, '0')}–S${String(ss[ss.length - 1]).padStart(2, '0')}`;
-  async function seriesAction(act, key, title) {
+  async function seriesAction(src, act, key, title) {
     if (act !== 'find') {
       const ok = await confirmDialog(act === 'replace' ? `Replace the releases of ${title}?` : `Remove ${title}?`,
         act === 'replace' ? 'The releases on disk are blacklisted for good (the show stays wanted) and the TV sync searches every season again. Each episode is swapped only when a new release is found: until then it stays playable.'
@@ -674,22 +687,25 @@
       if (!ok) return;
     }
     let r;
+    const undo = pending(src, { find: 'Searching…', replace: 'Replacing…', remove: 'Removing…' }[act]);
+    feedback(src, 'run', 'Asking the TV sync…');
     try { r = await post(`/api/library/series/${act}`, { key }); }
-    catch (e) { banner(false, `Could not ${act === 'find' ? 'search' : act} ${title}`, e.message); return; }
+    catch (e) { undo(); feedback(src, 'err', `Could not ${act === 'find' ? 'search' : act} ${title}`, e.message); return; }
+    undo();
     const timing = r.started ? 'now' : 'as soon as the TV sync in progress ends';
     const warn = (r.warnings || []).length ? ' · Warnings: ' + r.warnings.join(' ') : '';
-    if (act === 'find') banner(true, `Looking for the missing episodes of ${title}`, `The TV sync searches ${seasonsTxt(r.seasons)} ${timing} · reload the page when it ends`);
-    else if (act === 'replace') banner(!warn, `${title}: ${r.blacklisted} release${r.blacklisted === 1 ? '' : 's'} blacklisted`, `The TV sync searches ${seasonsTxt(r.seasons)} ${timing} · each episode is swapped when a new release is found${warn}`);
-    else banner(!warn, `${title} removed`, `${r.removed} episodes · the TV sync will not add it back${warn}`);
-    if (act === 'remove') { closeDrawer(); load(true); }
+    if (act === 'find') feedback(src, 'ok', `Searching ${seasonsTxt(r.seasons)} ${timing}`, 'The TV sync looks for the missing episodes; reload the page when it ends.');
+    else if (act === 'replace') feedback(src, warn ? 'err' : 'ok', `${r.blacklisted} release${r.blacklisted === 1 ? '' : 's'} blacklisted`, `The TV sync searches ${seasonsTxt(r.seasons)} ${timing}; each episode is swapped when a new release is found.${warn}`);
+    else { feedback(src, warn ? 'err' : 'ok', 'Removed from the library', `${r.removed} episodes · the TV sync will not add it back.${warn}`); dropActions(src); load(true); }
   }
   document.addEventListener('click', e => {
     const sb = e.target.closest('[data-series-act]');
-    if (sb) { sb.disabled = true; seriesAction(sb.dataset.seriesAct, sb.dataset.key, sb.dataset.title).finally(() => { sb.disabled = false; }); return; }
+    if (sb) { if (!sb.disabled) seriesAction(sb, sb.dataset.seriesAct, sb.dataset.key, sb.dataset.title); return; }
     const b = e.target.closest('[data-run], [data-remove], [data-replace]');
     if (!b) return;
-    if (b.dataset.run) runJob(b.dataset.run).then(([m, e]) => banner(!e, m));
-    else remove(b.dataset.remove || b.dataset.replace, b.dataset.title || '', !!b.dataset.replace);
+    if (b.disabled) return;
+    if (b.dataset.run) { const undo = pending(b, 'Starting…'); runJob(b.dataset.run).then(([m, e]) => { undo(); feedback(b, e ? 'err' : 'ok', m); }); }
+    else remove(b, b.dataset.remove || b.dataset.replace, b.dataset.title || '', !!b.dataset.replace);
   });
   function drawerActions(d, el) {
     el.innerHTML = (d.open_url ? `<a class="btn sm primary" href="${esc(d.open_url)}" target="_blank" rel="noopener"><span class="ico">↗</span>Open in ${esc(d.open_in)}</a>` : '')
@@ -1011,12 +1027,12 @@
       const j = await pollJob(job_id, () => true);
       if (j.status !== 'done') throw new Error(j.error || j.status);
       const files = j.add ? (j.add.files || []).length : j.album_added ? (j.album_added.files || []).length : 0;
-      closeDrawer();
-      banner(true, `${title} added`, j.album_added && j.album_added.already_present ? 'It was already in the library' : `${files} file${files === 1 ? '' : 's'} written · the media server is rescanning`);
+      btn.textContent = 'Added';
+      feedback(btn, 'ok', `${title} added`, j.album_added && j.album_added.already_present ? 'It was already in the library.' : `${files} file${files === 1 ? '' : 's'} written · the media server is rescanning.`);
       load(true); searchAdd(add.q);
     } catch (e) {
       all.forEach(b => b.disabled = false); btn.textContent = 'Add';
-      banner(false, `Could not add ${title}`, e.message);
+      feedback(btn, 'err', `Could not add ${title}`, e.message);
     }
   }
   add.relGen = 0;
@@ -1027,7 +1043,7 @@
     if (a) openAddAlbum(add.shownAlbums[Number(a.dataset.addAlbum)], a);
   });
 
-  window.TiramisuLibrary = { reload: load, openFilm, openSeries, getJSON, render, state, drawerActions, banner };
+  window.TiramisuLibrary = { reload: load, openFilm, openSeries, getJSON, render, state, drawerActions, feedback };
   load(false);
 })();
 </script>
