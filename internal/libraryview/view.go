@@ -55,6 +55,9 @@ type Warm interface {
 
 // Deps wires the view. Warm defaults to the process-wide warm cache; Now to time.Now.
 type Deps struct {
+	// Cache keeps TMDB person pages and Deezer related artists across restarts; nil keeps them
+	// in memory only.
+	Cache   Store
 	Library Source
 	DB      DB
 	Warm    func() Warm
@@ -184,6 +187,7 @@ type index struct {
 	all      []Film
 	shows    []Show
 	albums   []Album
+	albumX   map[string]*albumExtra            // by albumKey, for the album drawer
 	series   map[string]*seriesData            // by show folder
 	failures map[string]metadb.MetadataFailure // by lowercase hash
 	refs     map[string]metadb.TorrentRef      // by lowercase hash
@@ -525,7 +529,7 @@ func (v *View) build() (*Overview, *index, error) {
 	ov.Issues = append(ov.Issues, missingIssues...)
 
 	// Music
-	albums, tracks, artists, err := v.music(now)
+	albums, albumX, tracks, artists, err := v.music(now)
 	if err != nil {
 		v.d.Logf("[Library] WARNING: cannot list music: %v", err)
 		ov.Partial = append(ov.Partial, "music")
@@ -541,19 +545,32 @@ func (v *View) build() (*Overview, *index, error) {
 
 	ov.IssuesTotal = len(ov.Issues)
 	ov.Issues = ov.Issues[:min(len(ov.Issues), maxIssues)]
-	return ov, &index{films: films, all: all, shows: allShows, albums: albums, failures: failures, refs: refs, series: series}, nil
+	return ov, &index{films: films, all: all, shows: allShows, albums: albums, albumX: albumX, failures: failures, refs: refs, series: series}, nil
 }
 
 // music pages through the whole music section and groups tracks into albums, newest first.
-func (v *View) music(now time.Time) ([]Album, int, int, error) {
+// albumExtra is what the album drawer adds to an album's row.
+type albumExtra struct {
+	folder    string // section-relative "Artist/Album", the prefix a removal takes (no trailing slash)
+	source    string // the release's folder in the torrent
+	size      int64
+	hashes    map[string]bool
+	firstFail int64
+	lastFail  int64
+}
+
+func albumKey(artist, album string) string { return artist + "\x00" + album }
+
+func (v *View) music(now time.Time) ([]Album, map[string]*albumExtra, int, int, error) {
 	byKey := map[string]*Album{}
+	extra := map[string]*albumExtra{}
 	artists := map[string]bool{}
 	tracks := 0
 	cursor := ""
 	for {
 		page, err := v.d.Library.ListAudio(library.AudioListRequest{Type: "music", Limit: 999, Cursor: cursor, WithFailures: true})
 		if err != nil {
-			return nil, 0, 0, err
+			return nil, nil, 0, 0, err
 		}
 		for _, it := range page.Items {
 			artist, album, year, format := albumMeta(it.Path, it.SourcePath)
@@ -562,11 +579,24 @@ func (v *View) music(now time.Time) ([]Album, int, int, error) {
 			}
 			tracks++
 			artists[artist] = true
-			k := artist + "\x00" + album
+			k := albumKey(artist, album)
 			a := byKey[k]
 			if a == nil {
 				a = &Album{Artist: artist, Album: album, Year: year, Format: format}
 				byKey[k] = a
+				extra[k] = &albumExtra{folder: artist + "/" + album, hashes: map[string]bool{},
+					source: strings.Split(filepath.ToSlash(it.SourcePath), "/")[0]}
+			}
+			x := extra[k]
+			x.size += it.Size
+			if it.Hash != "" {
+				x.hashes[strings.ToLower(it.Hash)] = true
+			}
+			if it.FailCount > 0 {
+				if x.firstFail == 0 || it.FirstFailNS < x.firstFail {
+					x.firstFail = it.FirstFailNS
+				}
+				x.lastFail = max(x.lastFail, it.LastFailNS)
 			}
 			a.Tracks++
 			a.AddedNS = max(a.AddedNS, it.MtimeNS)
@@ -588,7 +618,7 @@ func (v *View) music(now time.Time) ([]Album, int, int, error) {
 	sort.Slice(out, func(i, j int) bool {
 		return newer(out[i].AddedNS, out[j].AddedNS, out[i].Artist+out[i].Album, out[j].Artist+out[j].Album)
 	})
-	return out, tracks, len(artists), nil
+	return out, extra, tracks, len(artists), nil
 }
 
 func isDead(f metadb.MetadataFailure) bool {

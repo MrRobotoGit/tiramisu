@@ -875,12 +875,12 @@ func Run(version string) {
 			globalTorrentRemover.SetRelease(libMgr.ReleaseIfUnused)
 		}
 		library.NewHandler(libMgr).Mount(http.DefaultServeMux)
-		lv := libraryview.Register(http.DefaultServeMux, libraryview.Deps{LocalChange: libMgr.LocalChange, Library: libMgr, DB: stateDB, Logf: logger.Printf, MediaServer: func() (string, string) { return gc().MediaServerType, gc().Plex.URL }, TMDBKey: func() string { return gc().TMDBAPIKey }, PosterDir: filepath.Join(GetStateDir(), "posters"), Remove: libMgr.Remove, TV: func() any { return sched.Job("tv") }, TVHeld: func() string { return sched.Held("tv") }, BlacklistHash: func(h string) error { return globalTorrentRemover.BlacklistHash(h) }})
+		lv := libraryview.Register(http.DefaultServeMux, libraryview.Deps{Cache: stateDB, LocalChange: libMgr.LocalChange, Library: libMgr, DB: stateDB, Logf: logger.Printf, MediaServer: func() (string, string) { return gc().MediaServerType, gc().Plex.URL }, TMDBKey: func() string { return gc().TMDBAPIKey }, PosterDir: filepath.Join(GetStateDir(), "posters"), Remove: libMgr.Remove, TV: func() any { return sched.Job("tv") }, TVHeld: func() string { return sched.Held("tv") }, BlacklistHash: func(h string) error { return globalTorrentRemover.BlacklistHash(h) }})
 		mcp.Register(http.DefaultServeMux, mcp.Deps{
-			Library:       libMgr,
-			Config:        gc,
-			StateDir:      GetStateDir,
-			Version:       AppVersion,
+			Library:  libMgr,
+			Config:   gc,
+			StateDir: GetStateDir,
+			Version:  AppVersion, Cache: stateDB,
 			Logger:        logger,
 			Series:        lv,
 			InternalToken: authSvc.InternalToken(),

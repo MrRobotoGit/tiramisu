@@ -2,11 +2,13 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -30,7 +32,82 @@ func (b *realBackend) musicLibrary() *musicimport.Tiramisu {
 	return musicimport.NewTiramisu(fmt.Sprintf("http://127.0.0.1:%d", b.config().MetricsPort)).WithToken(b.token)
 }
 
+// Store keeps upstream answers across restarts (tiramisu.db); nil keeps them in memory only.
+type Store interface {
+	CacheGet(key string, maxAge time.Duration) ([]byte, bool)
+	CachePut(key string, value []byte)
+}
+
+// mbCache keeps MusicBrainz answers for discTTL, in memory and in the store: one request a
+// second for the whole process makes every repeated lookup a wait. Errors are never kept.
+type mbCache struct {
+	store Store
+	mu    sync.Mutex
+	m     map[string]mbEntry
+}
+
+type mbEntry struct {
+	at time.Time
+	v  any
+}
+
+// cacheGet answers from memory, then from the store (a restart empties memory).
+func cacheGet[T any](c *mbCache, key string) (T, bool) {
+	c.mu.Lock()
+	e, ok := c.m[key]
+	c.mu.Unlock()
+	if ok && time.Since(e.at) < discTTL {
+		if v, ok := e.v.(T); ok {
+			return v, true
+		}
+	}
+	var v T
+	if c.store == nil {
+		return v, false
+	}
+	data, ok := c.store.CacheGet("mb:"+key, discTTL)
+	if !ok || json.Unmarshal(data, &v) != nil {
+		return v, false
+	}
+	return v, true
+}
+
+func (c *mbCache) put(key string, v any) {
+	c.mu.Lock()
+	if c.m == nil || len(c.m) > 1000 {
+		c.m = map[string]mbEntry{}
+	}
+	c.m[key] = mbEntry{at: time.Now(), v: v}
+	c.mu.Unlock()
+	if c.store != nil {
+		if data, err := json.Marshal(v); err == nil {
+			c.store.CachePut("mb:"+key, data)
+		}
+	}
+}
+
+func mbKey(parts ...string) string {
+	for i, p := range parts {
+		parts[i] = strings.ToLower(strings.TrimSpace(p))
+	}
+	return strings.Join(parts, "\x00")
+}
+
 func (b *realBackend) ArtistAlbums(ctx context.Context, artist string) ([]musicimport.ArtistReleaseGroup, error) {
+	types := b.config().MusicDiscovery.AlbumTypes
+	key := mbKey("artist-albums", artist, strings.Join(types, ","))
+	if v, ok := cacheGet[[]musicimport.ArtistReleaseGroup](&b.mb, key); ok {
+		return v, nil
+	}
+	groups, err := b.artistAlbums(ctx, artist, types)
+	if err != nil {
+		return nil, err
+	}
+	b.mb.put(key, groups)
+	return groups, nil
+}
+
+func (b *realBackend) artistAlbums(ctx context.Context, artist string, types []string) ([]musicimport.ArtistReleaseGroup, error) {
 	id, ok, err := b.brainz.SearchArtist(ctx, artist)
 	if err != nil {
 		return nil, fmt.Errorf("musicbrainz artist search: %w", err)
@@ -38,15 +115,36 @@ func (b *realBackend) ArtistAlbums(ctx context.Context, artist string) ([]musici
 	if !ok {
 		return nil, fmt.Errorf("no MusicBrainz artist named %q", artist)
 	}
-	return b.brainz.ArtistAlbums(ctx, id, b.config().MusicDiscovery.AlbumTypes)
+	return b.brainz.ArtistAlbums(ctx, id, types)
+}
+
+type foundGroup struct {
+	G  musicimport.ReleaseGroup `json:"g"`
+	OK bool                     `json:"ok"`
 }
 
 func (b *realBackend) FindAlbum(ctx context.Context, artist, album string) (musicimport.ReleaseGroup, bool, error) {
-	return b.brainz.SearchReleaseGroup(ctx, artist, album)
+	key := mbKey("find", artist, album)
+	if f, ok := cacheGet[foundGroup](&b.mb, key); ok {
+		return f.G, f.OK, nil
+	}
+	g, ok, err := b.brainz.SearchReleaseGroup(ctx, artist, album)
+	if err == nil {
+		b.mb.put(key, foundGroup{G: g, OK: ok})
+	}
+	return g, ok, err
 }
 
 func (b *realBackend) AlbumByID(ctx context.Context, rgID string) (musicimport.ReleaseGroup, bool, error) {
-	return b.brainz.ReleaseGroupByID(ctx, rgID)
+	key := mbKey("rg", rgID)
+	if f, ok := cacheGet[foundGroup](&b.mb, key); ok {
+		return f.G, f.OK, nil
+	}
+	g, ok, err := b.brainz.ReleaseGroupByID(ctx, rgID)
+	if err == nil {
+		b.mb.put(key, foundGroup{G: g, OK: ok})
+	}
+	return g, ok, err
 }
 
 func (b *realBackend) CommittedMusic(ctx context.Context) (musicimport.CommittedSet, error) {
@@ -68,13 +166,22 @@ func (b *realBackend) SearchAlbum(ctx context.Context, artist, album string) ([]
 // said in the warning, not hidden behind the title matches.
 func (b *realBackend) SearchAlbums(ctx context.Context, text string) ([]musicimport.ArtistReleaseGroup, string, error) {
 	out, warning := b.discography(ctx, text)
-	more, err := b.brainz.SearchAlbums(ctx, text, 25)
+	var more []musicimport.ArtistReleaseGroup
+	key := mbKey("search", text)
+	v, cached := cacheGet[[]musicimport.ArtistReleaseGroup](&b.mb, key)
+	var err error
+	if cached {
+		more = v
+	} else if more, err = b.brainz.SearchAlbums(ctx, text, 25); err == nil {
+		b.mb.put(key, more)
+	}
 	if err != nil {
 		if len(out) > 0 {
 			return out, "", nil // the discography is the answer that matters
 		}
 		return nil, "", err
 	}
+	out = append([]musicimport.ArtistReleaseGroup(nil), out...) // the discography is the cache's: never append to it
 	seen := make(map[string]bool, len(out))
 	for _, g := range out {
 		seen[g.ID] = true
@@ -91,13 +198,10 @@ const discTTL = 24 * time.Hour
 
 // discography returns the discography of the artist text names, from a day's cache when it can.
 func (b *realBackend) discography(ctx context.Context, text string) ([]musicimport.ArtistReleaseGroup, string) {
-	key := strings.ToLower(strings.TrimSpace(text))
-	b.discMu.Lock()
-	if e, ok := b.disc[key]; ok && time.Since(e.at) < discTTL {
-		b.discMu.Unlock()
-		return e.groups, ""
+	key := mbKey("discography", text, strings.Join(b.config().MusicDiscovery.AlbumTypes, ","))
+	if groups, ok := cacheGet[[]musicimport.ArtistReleaseGroup](&b.mb, key); ok {
+		return groups, ""
 	}
-	b.discMu.Unlock()
 	busy := "MusicBrainz is busy: the discography of " + strings.TrimSpace(text) + " could not be read, only the title matches are shown. Try again in a moment."
 	id, ok, err := b.brainz.ArtistNamed(ctx, text)
 	if err != nil {
@@ -112,12 +216,7 @@ func (b *realBackend) discography(ctx context.Context, text string) ([]musicimpo
 		}
 		sort.SliceStable(groups, func(i, j int) bool { return groups[i].FirstReleaseDate > groups[j].FirstReleaseDate })
 	}
-	b.discMu.Lock()
-	if b.disc == nil || len(b.disc) > 500 {
-		b.disc = map[string]discEntry{}
-	}
-	b.disc[key] = discEntry{groups: groups, artist: ok, at: time.Now()}
-	b.discMu.Unlock()
+	b.mb.put(key, groups)
 	return groups, ""
 }
 

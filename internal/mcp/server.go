@@ -69,6 +69,8 @@ type Deps struct {
 	// Series acts on a show of the library (the Library page's actions); nil leaves its tools
 	// answering that they are unavailable.
 	Series SeriesActions
+	// Cache keeps MusicBrainz answers across restarts; nil keeps them in memory only.
+	Cache Store
 }
 
 type server struct {
@@ -91,7 +93,7 @@ func NewServer(deps Deps) *sdk.Server {
 
 func newServer(deps Deps) (*server, *sdk.Server) {
 	if deps.Backend == nil {
-		deps.Backend = &realBackend{config: deps.Config, brainz: musicimport.NewMusicBrainz(), token: deps.InternalToken}
+		deps.Backend = &realBackend{config: deps.Config, brainz: musicimport.NewMusicBrainz(), token: deps.InternalToken, mb: mbCache{store: deps.Cache}}
 	}
 	s := &server{deps: deps, jobs: NewJobs(maxJobs, jobTTL, jobTimeout)}
 	if deps.Logger != nil {

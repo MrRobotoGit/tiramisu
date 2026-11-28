@@ -2,6 +2,7 @@ package libraryview
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,8 +62,16 @@ type credited struct {
 	year  int
 }
 
-// pages keeps the upstream half of the person and artist pages for pageTTL.
+// Store keeps upstream answers across restarts (tiramisu.db); nil keeps them in memory only.
+type Store interface {
+	CacheGet(key string, maxAge time.Duration) ([]byte, bool)
+	CachePut(key string, value []byte)
+}
+
+// pages keeps the upstream half of the person and artist pages for pageTTL, in memory and in
+// the store.
 type pages struct {
+	store  Store
 	mu     sync.Mutex
 	person map[int]personEntry
 	artist map[string]artistEntry
@@ -75,6 +84,12 @@ type personEntry struct {
 	credits []credited
 }
 
+// storedPerson is what the store keeps of a person: TMDB's answer, merged again on load.
+type storedPerson struct {
+	Person  *tmdb.Person        `json:"person"`
+	Credits []tmdb.PersonCredit `json:"credits"`
+}
+
 type artistEntry struct {
 	at      time.Time
 	related []string
@@ -82,18 +97,34 @@ type artistEntry struct {
 
 func (pg *pages) getPerson(id int) (personEntry, bool) {
 	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	e, ok := pg.person[id]
-	return e, ok && time.Since(e.at) < pageTTL
+	pg.mu.Unlock()
+	if ok && time.Since(e.at) < pageTTL {
+		return e, true
+	}
+	if pg.store == nil {
+		return personEntry{}, false
+	}
+	data, ok := pg.store.CacheGet("tmdb-person:"+strconv.Itoa(id), pageTTL)
+	var sp storedPerson
+	if !ok || json.Unmarshal(data, &sp) != nil || sp.Person == nil {
+		return personEntry{}, false
+	}
+	return personEntry{at: time.Now(), p: sp.Person, credits: mergeCredits(sp.Credits)}, true
 }
 
-func (pg *pages) putPerson(id int, e personEntry) {
+func (pg *pages) putPerson(id int, e personEntry, raw []tmdb.PersonCredit) {
 	pg.mu.Lock()
-	defer pg.mu.Unlock()
 	if pg.person == nil || len(pg.person) >= pageCache {
 		pg.person = map[int]personEntry{}
 	}
 	pg.person[id] = e
+	pg.mu.Unlock()
+	if pg.store != nil {
+		if data, err := json.Marshal(storedPerson{Person: e.p, Credits: raw}); err == nil {
+			pg.store.CachePut("tmdb-person:"+strconv.Itoa(id), data)
+		}
+	}
 }
 
 // Person builds someone's page from TMDB (asked once a day per person) and the library.
@@ -109,7 +140,7 @@ func (v *View) Person(ctx context.Context, p *posters, pg *pages, id int) (*Pers
 			return nil, err
 		}
 		e = personEntry{at: time.Now(), p: person, credits: mergeCredits(raw)}
-		pg.putPerson(id, e)
+		pg.putPerson(id, e, raw)
 	}
 	if _, err := v.Overview(); err != nil {
 		return nil, err
@@ -327,6 +358,14 @@ func (pg *pages) related(ctx context.Context, name string) ([]string, error) {
 		pg.mu.Unlock()
 		return e.related, nil
 	}
+	pg.mu.Unlock()
+	if pg.store != nil {
+		var cached []string
+		if data, ok := pg.store.CacheGet("deezer-related:"+key, pageTTL); ok && json.Unmarshal(data, &cached) == nil {
+			return cached, nil
+		}
+	}
+	pg.mu.Lock()
 	if pg.deezer == nil {
 		pg.deezer = musicimport.NewDeezer()
 	}
@@ -352,5 +391,10 @@ func (pg *pages) related(ctx context.Context, name string) ([]string, error) {
 	}
 	pg.artist[key] = artistEntry{at: time.Now(), related: out}
 	pg.mu.Unlock()
+	if pg.store != nil {
+		if data, err := json.Marshal(out); err == nil {
+			pg.store.CachePut("deezer-related:"+key, data)
+		}
+	}
 	return out, nil
 }

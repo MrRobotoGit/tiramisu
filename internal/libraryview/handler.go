@@ -112,7 +112,7 @@ func Register(mux *http.ServeMux, d Deps) *View {
 			p.serveImage(w, r, "tmdb-rg-"+rg, p.coverFetch(rg))
 		})
 	}
-	pg := &pages{}
+	pg := &pages{store: d.Cache}
 	// A person's page: TMDB details and credits, matched against the library.
 	mux.HandleFunc("GET /api/library-view/person", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.Atoi(r.URL.Query().Get("id"))
@@ -213,6 +213,19 @@ func Register(mux *http.ServeMux, d Deps) *View {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "kind is films, shows or albums"})
 		default:
 			writeJSON(w, http.StatusOK, p)
+		}
+	})
+	mux.HandleFunc("GET /api/library-view/album", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		d, ok, err := v.AlbumDetail(q.Get("artist"), q.Get("album"))
+		switch {
+		case err != nil:
+			v.d.Logf("[Library] WARNING: album: %v", err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the library cannot be read right now"})
+		case !ok:
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such album"})
+		default:
+			writeJSON(w, http.StatusOK, d)
 		}
 	})
 	mux.HandleFunc("GET /api/library-view/series", func(w http.ResponseWriter, r *http.Request) {

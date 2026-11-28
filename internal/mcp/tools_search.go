@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,15 +23,7 @@ type realBackend struct {
 	brainz *musicimport.MusicBrainz // one client: MusicBrainz is rate limited
 	token  string                   // engine-internal token for the loopback Library API
 
-	discMu sync.Mutex
-	disc   map[string]discEntry // search text -> the artist's discography, see SearchAlbums
-}
-
-// discEntry is a discography read for a search box, kept a day: MusicBrainz often answers 503.
-type discEntry struct {
-	groups []musicimport.ArtistReleaseGroup
-	artist bool // the text names an artist
-	at     time.Time
+	mb mbCache // MusicBrainz answers, a day each: it often answers 503
 }
 
 func (b *realBackend) tmdb() *tmdb.Client { return tmdb.NewClient(b.config().TMDBAPIKey) }

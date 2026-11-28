@@ -151,6 +151,8 @@
 /* While searching, the library's albums take the full width in two columns, like the ones to add. */
 .searching .two { grid-template-columns: minmax(0, 1fr); }
 .searching #albums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+.album[data-album] { cursor: pointer; }
+.album[data-album]:hover .al span:first-child { text-decoration: underline; text-decoration-color: var(--hair2); text-underline-offset: 2px; }
 .add-albums .album { cursor: pointer; border: 0; background: none; color: inherit; font: inherit; text-align: left; width: 100%; }
 .add-albums .album:hover .al > span:first-child { text-decoration: underline; text-underline-offset: 2px; }
 .sub-label { font-family: var(--mono); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); padding-top: 8px; }
@@ -389,11 +391,15 @@
       <div class="su${s.have < s.total ? ' miss' : ''}">${esc(join(s.year, `${s.have} of ${s.total} episodes`))}</div></div>
       <div class="strip">${(s.seasons || []).map(se => `<div class="season"><span class="sn">S${se.n}</span><div class="eps">${se.episodes.map((e, i) => `<i class="ep${e === 'missing' ? ' missing' : ''}" title="${epCode(se.n, i)}${e === 'missing' ? ' missing' : ''}"></i>`).join('')}</div></div>`).join('')}</div></div></div>`;
   const coverImg = a => `<img src="/api/library-view/art?artist=${encodeURIComponent(a.artist)}&album=${encodeURIComponent(a.album)}" loading="lazy" alt="" onerror="this.remove()">`;
-  const albumRow = a => `<div class="album"><span class="cv">${coverImg(a)}</span><div class="na"><span class="al"><span>${esc(a.album)}</span>${a.new ? '<span class="chip-tag sig-yellow">New</span>' : ''}</span>
+  const albumRow = a => `<div class="album" role="button" tabindex="0" data-album="${esc(a.album)}" data-by="${esc(a.artist)}"><span class="cv">${coverImg(a)}</span><div class="na"><span class="al"><span>${esc(a.album)}</span>${a.new ? '<span class="chip-tag sig-yellow">New</span>' : ''}</span>
       <span class="ar"><button type="button" class="lk" data-artist="${esc(a.artist)}">${esc(a.artist)}</button>${a.failing ? ` · <span class="bad">${a.failing} failing</span>` : ''}</span></div>
       <span class="mo">${esc(a.year)}</span><span class="mo fm">${esc(a.format)}</span></div>`;
   const rows = { films: filmCard, shows: showRow, albums: albumRow };
   function issueRow(i) {
+    if (i.kind === 'failing') {
+      return `<div class="issue" role="button" tabindex="0" data-album="${esc(i.title)}" data-by="${esc(i.sub)}"><div class="what"><span class="t"><span class="lamp err"></span>${esc(i.title)}</span><span class="sub">${esc(i.sub)}</span></div>
+      <span class="why">${esc(i.why)}</span><div class="acts"><span class="open">Open ›</span></div></div>`;
+    }
     if (i.action === 'series') {
       return `<div class="issue" role="button" tabindex="0" data-series="${esc(i.path)}"><div class="what"><span class="t"><span class="lamp err"></span>${esc(i.title)}</span><span class="sub">${esc(i.sub)}</span></div>
       <span class="why">${esc(i.why)}</span><div class="acts"><span class="open">Open ›</span></div></div>`;
@@ -1082,6 +1088,75 @@
     if (a) openAddAlbum(add.shownAlbums[Number(a.dataset.addAlbum)], a);
   });
 
+  // ----- album drawer: the facts of an album held and the film drawer's actions -----
+  async function openAlbum(artist, album, from) {
+    const mine = openDrawer('Album', from);
+    let d;
+    try { d = await getJSON(`/api/library-view/album?artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}`); }
+    catch (e) { if (mine === opening) $('drawer-body').innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; return; }
+    if (mine !== opening) return;
+    here = { label: album, open: () => openAlbum(artist, album) };
+    const fact = (k, v, mono) => v ? `<div class="fact"><span class="k">${k}</span><span class="v${mono ? ' mono' : ''}">${esc(v)}</span></div>` : '';
+    const swarm = d.failing ? `${d.failing} of ${d.tracks} tracks failed to play · last ${when(d.last_fail)}` : 'no failed checks';
+    const mbs = d.size >= 1e9 ? gb(d.size) : mb(d.size);
+    $('drawer-body').innerHTML = `
+      <div class="top"><span class="album-cover">${coverImg(d)}</span><div class="tx">
+        <h2 class="h2">${esc(d.album)}</h2>
+        <span class="small faint"><button type="button" class="lk" data-artist="${esc(d.artist)}">${esc(d.artist)}</button>${d.year ? ' · ' + esc(d.year) : ''}</span>
+        <div class="chips">${d.format ? `<span class="chip-tag">${esc(d.format)}</span>` : ''}</div></div></div>
+      <hr class="divider">
+      <div class="facts">
+        ${fact('Tracks', String(d.tracks))}
+        ${fact('Release', d.release + (d.torrents > 1 ? ` (+${d.torrents - 1} more torrents)` : ''), true)}
+        ${fact('Size', mbs)}
+        ${fact('Swarm', swarm)}
+        ${fact('Added', when(Math.floor(d.added_ns / 1e9)))}
+        ${fact('Folder', 'music/' + d.folder, true)}
+      </div>
+      <hr class="divider">
+      <div class="acts">${d.open_url ? `<a class="btn sm primary" href="${esc(d.open_url)}" target="_blank" rel="noopener"><span class="ico">↗</span>Open in ${esc(d.open_in)}</a>` : ''}
+        ${d.torrents > 1 ? '' : `<button type="button" class="btn sm" id="al-replace">Replace release</button><span class="spacer"></span>
+        <button type="button" class="btn sm danger" id="al-remove">Remove</button>`}</div>
+      ${d.torrents > 1 ? `<p class="note">This album is made of ${d.torrents} torrents: the engine removes an album only when one torrent holds it, so it cannot be removed or replaced from here.</p>` : `<p class="note">Replace release removes these tracks and opens the album's releases: the music sync's search, lossless only; pick another. Remove takes the album out of the library; the music sync can add it again.</p>`}`;
+    $('al-remove')?.addEventListener('click', e => removeAlbum(e.currentTarget, d, false));
+    $('al-replace')?.addEventListener('click', e => removeAlbum(e.currentTarget, d, true));
+  }
+  async function removeAlbum(src, d, replace) {
+    const ok = await confirmDialog(replace ? `Replace ${d.album}?` : `Remove ${d.album}?`,
+      replace ? `Its ${d.tracks} tracks leave the library, then the album's releases are searched with the music sync's rules so you can pick another.`
+              : `Its ${d.tracks} tracks leave the library and the torrent is dropped once nothing uses it. Music has no blacklist: the music sync can add it again.`,
+      replace ? 'Replace release' : 'Remove');
+    if (!ok) return;
+    const undo = pending(src, replace ? 'Replacing…' : 'Removing…');
+    const mine = opening; // the user may move on while MusicBrainz answers
+    feedback(src, 'run', 'Removing the tracks…');
+    try {
+      const r = await post('/api/library/remove', { type: 'music', prefix: d.folder, drop_torrent: true });
+      feedback(src, 'ok', 'Removed from the library', `${num(r.removed || 0)} tracks${r.torrent_dropped ? ' · torrent dropped' : ''}.`);
+      dropActions(src);
+      load(true);
+      if (replace) {
+        // The release search needs the album's MusicBrainz id: the library files albums by name.
+        const g = await post('/api/library/resolve-album', { artist: d.artist, album: d.album }).catch(() => null);
+        const a = g && (g.albums || [])[0];
+        if (mine !== opening) return;
+        if (a) follow(() => openAddAlbum({ artist: a.artist || d.artist, title: a.title || d.album, rg_id: a.rg_id, year: d.year }));
+        else feedback(src, 'err', 'Removed, but the album was not found on MusicBrainz', 'Search for it from the search bar to pick a release.');
+      }
+    } catch (e) { undo(); feedback(src, 'err', `Could not remove ${d.album}`, e.message); }
+  }
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-album]');
+    if (!a || e.target.closest('.lk')) return;
+    drawer.contains(a) ? follow(() => openAlbum(a.dataset.by, a.dataset.album)) : openAlbum(a.dataset.by, a.dataset.album, a);
+  });
+  document.addEventListener('keydown', e => {
+    const a = e.target.closest && e.target.closest('[data-album][role=button]');
+    if (!a || e.target !== a || (e.key !== 'Enter' && e.key !== ' ')) return; // a link inside the row keeps its own keys
+    e.preventDefault();
+    drawer.contains(a) ? follow(() => openAlbum(a.dataset.by, a.dataset.album)) : openAlbum(a.dataset.by, a.dataset.album, a);
+  });
+
   // ----- people and artists: names are links, their page opens in the same drawer -----
   const kindTxt = { movie: 'film', tv: 'series' };
   // A title not held: the whole row opens its card, the Add drawer (poster, plot, releases).
@@ -1135,7 +1210,7 @@
       <hr class="divider"><div id="ar-lib"><p class="note">Reading…</p></div>
       <hr class="divider"><div id="ar-disc"><div class="sec-head"><span class="label ink">Discography</span></div><p class="note">Asking MusicBrainz…</p></div>
       <div id="ar-rel"></div>
-      <p class="note">Discography from MusicBrainz (studio albums, EPs, soundtracks); an album opens its card in the Add drawer. Related artists come from Deezer, the similarity the music discovery uses, kept to those you have.</p>`;
+      <p class="note">Discography from MusicBrainz (the album types Music discovery follows), newest first; an album opens its card in the Add drawer. Related artists come from Deezer, the similarity the music discovery uses, kept to those you have.</p>`;
     const alive = () => mine === opening;
     getJSON('/api/library-view/artist?name=' + encodeURIComponent(name)).then(d => {
       if (!alive()) return;
@@ -1147,7 +1222,7 @@
     }).catch(e => { if (alive()) $('ar-lib').innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; });
     post('/api/library/resolve-album', { artist: name }).then(r => {
       if (!alive()) return;
-      const missing = (r.albums || []).filter(a => !a.present);
+      const missing = (r.albums || []).filter(a => !a.present).sort((a, b) => (b.year || 0) - (a.year || 0));
       const rows = missing.map((a, i) => crow(a.title, join(a.year, a.type === 'EP' ? 'EP' : (a.type || 'album').toLowerCase()), `data-disc="${i}"`));
       $('ar-disc').innerHTML = `<div class="sec-head"><span class="label ink">Discography</span><span class="n">${num(missing.length)} not in your library</span></div>`
         + (r.warning ? `<p class="note err-text">${esc(r.warning)}</p>` : '')

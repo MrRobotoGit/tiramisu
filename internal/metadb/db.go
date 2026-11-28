@@ -343,6 +343,9 @@ CREATE TABLE IF NOT EXISTS metadata_failures (
 	if err := d.execFriendsSchema(); err != nil {
 		return err
 	}
+	if err := d.execUpstreamSchema(); err != nil {
+		return err
+	}
 	return d.execAudioSchema()
 }
 

@@ -398,6 +398,10 @@ http://<your-pi-ip>:9080/library
   each episode only when a new release is found; **Remove** removes every episode and
   blacklists the show. Both searches follow the TV sync's own rules and never run
   alongside it.
+- **An album** opens the same panel with its tracks, release, size and folder, and three
+  actions: **Open in Plex**, **Replace release** (removes its tracks and opens the album's
+  releases, searched with the music sync's rules) and **Remove**. Music has no blacklist:
+  the music sync can add a removed album again.
 - **Names are links.** A film's director and first billed actors, a series' creators and
   an album's artist open their page in the same panel: what the library holds of theirs,
   then what it does not (the TMDB filmography, or the MusicBrainz discography and the
