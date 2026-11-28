@@ -112,6 +112,9 @@
 .drawer .held .nm { font-size: 11px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .drawer .held .sub { font-size: 10px; color: var(--ink3); }
 .drawer .crow { display: flex; align-items: center; gap: 12px; padding: 6px 0; width: 100%; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.drawer .crow .cv { width: 32px; height: 32px; flex: 0 0 32px; border: 1px solid var(--hair); border-radius: 2px; background: var(--well); overflow: hidden; }
+.drawer .crow .cv.tall { height: 48px; }
+.drawer .crow .cv img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .drawer .crow .go { font-size: 11px; font-weight: 500; color: var(--ink2); white-space: nowrap; }
 .drawer .crow:hover .go { color: var(--ink); }
 .drawer .crow .t { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
@@ -1160,7 +1163,7 @@
   // ----- people and artists: names are links, their page opens in the same drawer -----
   const kindTxt = { movie: 'film', tv: 'series' };
   // A title not held: the whole row opens its card, the Add drawer (poster, plot, releases).
-  const crow = (title, sub, attrs) => `<button type="button" class="crow" ${attrs}><span class="t"><span>${esc(title)}</span><span>${esc(sub)}</span></span><span class="go">Open ›</span></button>`;
+  const crow = (title, sub, attrs, img, tall) => `<button type="button" class="crow" ${attrs}>${img === undefined ? '' : `<span class="cv${tall ? ' tall' : ''}">${img}</span>`}<span class="t"><span>${esc(title)}</span><span>${esc(sub)}</span></span><span class="go">Open ›</span></button>`;
   const moreRows = (rows, n, id) => rows.length <= n ? rows.join('') : rows.slice(0, n).join('') + `<div id="${id}" hidden>${rows.slice(n).join('')}</div><button type="button" class="btn sm ghost more" data-unhide="${id}">Show ${num(rows.length - n)} more</button>`;
   async function openPerson(id, from) {
     const mine = openDrawer('Person', from);
@@ -1172,7 +1175,7 @@
     const life = d.born ? (d.died ? `${d.born}–${d.died}` : `b. ${d.born}`) : '';
     const held = d.in_library.map((h, i) => `<button type="button" data-held="${i}"><span class="poster t${i % 4}">${h.kind === 'film' ? posterImg(h.imdb) : showArt(h.key)}</span>
         <span class="nm">${esc(h.title)}</span><span class="sub">${esc(join(h.year, h.role))}</span></button>`).join('');
-    const toAdd = d.to_add.map((c, i) => crow(c.title, join(c.year, kindTxt[c.kind], c.role), `data-credit="${i}"`));
+    const toAdd = d.to_add.map((c, i) => crow(c.title, join(c.year, kindTxt[c.kind], c.role), `data-credit="${i}"`, tmdbImg(c.poster), true));
     $('drawer-body').innerHTML = `
       <div class="who"><span class="label">${esc(d.known_for || 'Person')}</span><h2 class="h2">${esc(d.name)}</h2>
         <span class="small faint">${esc(join(life, d.place))}</span>${d.bio ? `<p class="bio">${esc(d.bio)}</p>` : ''}</div>
@@ -1223,7 +1226,7 @@
     post('/api/library/resolve-album', { artist: name }).then(r => {
       if (!alive()) return;
       const missing = (r.albums || []).filter(a => !a.present).sort((a, b) => (b.year || 0) - (a.year || 0));
-      const rows = missing.map((a, i) => crow(a.title, join(a.year, a.type === 'EP' ? 'EP' : (a.type || 'album').toLowerCase()), `data-disc="${i}"`));
+      const rows = missing.map((a, i) => crow(a.title, join(a.year, a.type === 'EP' ? 'EP' : (a.type || 'album').toLowerCase()), `data-disc="${i}"`, rgImg(a.rg_id)));
       $('ar-disc').innerHTML = `<div class="sec-head"><span class="label ink">Discography</span><span class="n">${num(missing.length)} not in your library</span></div>`
         + (r.warning ? `<p class="note err-text">${esc(r.warning)}</p>` : '')
         + (rows.length ? moreRows(rows, 8, 'disc-rest') : '<p class="note">You have every album MusicBrainz lists.</p>');
