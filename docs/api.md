@@ -190,8 +190,54 @@ not hold it). A `remove` whose torrent the engine kept reports it in
 curl -s -X POST -d '{"hash":"<40-char info hash>"}' http://127.0.0.1:9080/api/library/release
 ```
 
+### Search and add
+
+The steps the MCP tools take, over REST: find the title, search its releases
+the way the sync does, add the one you choose. Searches and adds run as jobs,
+shared with `/mcp`: start one, then poll `GET /api/library/jobs/{id}` (`wait`
+holds the answer up to 25 seconds). A job is kept 30 minutes after it ends.
+
+```bash
+# Films and shows: TMDB, then Prowlarr + Torrentio with your Release Selection
+# profile (same gates and score as the sync). Candidates come best score first.
+curl -s -X POST -d '{"query":"Dune","type":"movie","year":1984}' http://127.0.0.1:9080/api/library/resolve-title
+curl -s -X POST -d '{"type":"movie","imdb":"tt0087182","title":"Dune","year":1984}' http://127.0.0.1:9080/api/library/search
+curl -s 'http://127.0.0.1:9080/api/library/jobs/<job_id>?wait=20' | jq '.search.candidates[:3]'
+curl -s -X POST -d '{"job_id":"<job_id>","hash":"<candidate hash>"}' http://127.0.0.1:9080/api/library/add-release
+
+# Shows take tmdb_id and the seasons to search (default the last two)
+curl -s -X POST -d '{"type":"tv","imdb":"tt…","tmdb_id":12345,"seasons":[2]}' http://127.0.0.1:9080/api/library/search
+
+# Albums: MusicBrainz free text (an artist's name lists its discography first),
+# or artist/album; then the music
+# sync's own search (lossless only, seeder floor and size cap from Music discovery)
+curl -s -X POST -d '{"query":"dune part two"}' http://127.0.0.1:9080/api/library/resolve-album
+curl -s -X POST -d '{"artist":"Hans Zimmer","album":"Dune: Part Two","rg_id":"<rg_id>"}' http://127.0.0.1:9080/api/library/search-album
+curl -s -X POST -d '{"job_id":"<job_id>","hash":"<candidate hash>"}' http://127.0.0.1:9080/api/library/add-album
+
+# Stop a search you no longer need: running jobs share a cap of 20
+curl -s -X POST http://127.0.0.1:9080/api/library/jobs/<job_id>/cancel
+```
+
+### Series actions
+
+`key` is the show's folder under `tv/`, as `list` prints it in `fuse_path`.
+`find` searches now, with the TV sync's own rules, only the seasons with
+episodes missing between those on disk. `replace` blacklists the show's
+releases by hash (the show stays wanted) and searches every season again: an
+episode is swapped only when a new release lands. `remove` removes every
+episode and blacklists the releases and the show. `started: false` means the
+search waits for the TV sync in progress.
+
+```bash
+curl -s -X POST -d '{"key":"Tires (2024)"}' http://127.0.0.1:9080/api/library/series/find
+curl -s -X POST -d '{"key":"Tires (2024)"}' http://127.0.0.1:9080/api/library/series/replace
+curl -s -X POST -d '{"key":"Tires (2024)"}' http://127.0.0.1:9080/api/library/series/remove
+```
+
 > [!WARNING]
-> `/api/library/add`, `/api/library/remove`, `/api/library/orphans` and
+> `/api/library/add`, `/api/library/add-release`, `/api/library/add-album`,
+> `/api/library/remove`, `/api/library/series/*`, `/api/library/orphans` and
 > `/api/library/release` write and delete files or torrents in the
 > library. Turn on [sign-in](#sign-in-and-api-tokens) before exposing `:9080`
 > beyond a trusted network.
@@ -447,11 +493,17 @@ removes entries:
 | `search_releases` | Prowlarr + Torrentio search, gated and scored like the sync; returns a job |
 | `get_job` | Polls a search, add or inspect job |
 | `add_release` | Files the candidate you chose; TV releases are checked against the show's names |
-| `resolve_album` | Artist → discography from MusicBrainz, or one album; flags what is already in the library |
+| `resolve_album` | Artist → discography from MusicBrainz, one album, or a free-text search (the named artist's discography first); flags what is already in the library |
 | `search_album`, `add_album` | The music sync's own search (lossless only) and filing: MusicBrainz track ids, cue images split per track |
 | `inspect_torrent`, `add_audio` | A torrent you name, and audiobooks: list its files, file its tracks |
 | `list_library`, `list_gaps` | What the library holds; TV episodes the reaper removed |
 | `remove_entries` | Preview first; removes only with `confirm`, for good or to replace |
+| `find_missing_episodes` | Searches a show now, only the seasons with episodes missing |
+| `replace_show_releases` | Blacklists a show's releases and searches every season again; episodes swap only when a new release lands |
+| `remove_show` | Preview first; with `confirm`, removes every episode and blacklists the show |
+
+Every search and add tool has a REST twin under `/api/library/` (see
+[Search and add](#search-and-add)); jobs started either way are read either way.
 
 Searches and adds run as jobs: indexer searches can take minutes. The agent
 always asks before adding or removing. It changes the scoring profile only for

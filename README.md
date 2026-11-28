@@ -75,6 +75,7 @@ The result is 4K HDR Dolby Vision playback that starts in under a second from th
 - **Playback protection.** Adaptive Shield guards against corrupt data and bans bad peers, TailHedge races a second peer when one stalls, PEXChurn frees slots held by useless peers, and the read-ahead adapts to the bitrate.
 - **Friends.** Connect with friends who run Tiramisu, by invitation. A film starts sooner when a friend already has its beginning, and while you watch, friends who have the same film fetch ahead for you. One node can also send its whole library to its friends, so everyone has the same films and series. Your own playback always comes first.
 - **Native Plex and Jellyfin integration.** Playback webhooks switch the stream to Priority Mode, and titles are matched by IMDb id, so localized names still match.
+- **Library page.** What the library holds and what needs attention, with posters, episode marks and a lamp for how each title will start. Search the library, or find a film, series or album and add the release you choose, picked with your own profile; replace or remove a release, fill a series' missing episodes.
 - **Control Panel and Dashboard.** Every setting in one place, and a live view of the swarm, streams, services, scheduler and logs, on desktop and phone. Each stream shows its piece map: what is ready ahead of the player and where the download frontier is.
 - **Library API and MCP server.** Add or remove titles over HTTP, or let an AI agent (Hermes, OpenClaw, Claude Code) search and file releases with your own scoring profile.
 - **Optional sign-in.** One user and a password for the Control Panel, the Dashboard and every API, plus named tokens: MCP tokens for AI agents, API tokens for apps and scripts built on Tiramisu. Keys and tokens in the config are write-only.
@@ -85,7 +86,7 @@ The result is 4K HDR Dolby Vision playback that starts in under a second from th
 
 ## Contents
 
-[Overview](#overview) · [Screenshots](#screenshots) · [Features](#features) · [How It Fits Together](#how-it-fits-together-plex-jellyfin-and-infuse) · [Requirements](#requirements) · [Quick Install](#quick-install) · [Docker](#docker) · [Sign-in and Tokens](#sign-in-and-tokens) · [Friends](#friends) · [Documentation](#documentation) · [FAQ](#faq) · [Contributing and Security](#contributing-and-security) · [Support](#support) · [Acknowledgements](#acknowledgements) · [License](#license)
+[Overview](#overview) · [Screenshots](#screenshots) · [Features](#features) · [How It Fits Together](#how-it-fits-together-plex-jellyfin-and-infuse) · [Requirements](#requirements) · [Quick Install](#quick-install) · [Docker](#docker) · [Library](#library) · [Sign-in and Tokens](#sign-in-and-tokens) · [Friends](#friends) · [Documentation](#documentation) · [FAQ](#faq) · [Contributing and Security](#contributing-and-security) · [Support](#support) · [Acknowledgements](#acknowledgements) · [License](#license)
 
 ---
 
@@ -221,6 +222,22 @@ The full guide covers persistent state in `/state`, updates, mount propagation a
 
 ---
 
+## Library
+
+<p align="center"><img src="docs/screenshots/ui-library-light-v3.png" alt="Library page in light mode: the search bar, counts of films, series and albums, the titles that need attention with Replace release and Remove, and the latest films with posters and start lamps" width="720"><br><sub><b>Monitor → Library</b>: what the library holds and what needs attention (sample data)</sub></p>
+
+**Monitor → Library** shows the library the way the engine sees it: the latest films, series with one mark per episode, albums with their cover, and a lamp on each title for how it will start (instantly from the SSD warmup, cold, or with no peers). Titles that need attention come first: a film whose swarm stopped answering, a series with episodes missing.
+
+- **Act on a title.** A film or a series opens a panel: open it in Plex or Jellyfin, replace its release, remove it, or, for a series, find its missing episodes. Every search follows the sync's own rules.
+- **Search and add.** The search bar searches the library and, below it, finds the films and series on TMDB and the albums on MusicBrainz you do not have yet. Choose one, and Tiramisu searches the indexers with your Release Selection profile (albums with the music sync's rules) and lists the releases, best first; **Add** files the one you pick.
+- **Override filters.** A documentary whose releases are all smaller than your size floor is not lost: **Override filters and search** searches it once without the size limits and with 1 seeder as the floor, and marks on each release the filter it misses. Your profile is not changed.
+
+<p align="center"><img src="docs/screenshots/ui-library-add-dark-v3.png" alt="Library page in dark mode while searching: the titles in your library, and the Add panel of a film with the indexers, the Release Selection gate and its releases, tags, size, seeders and score" width="720"><br><sub><b>Search and add</b>: the releases of a title, picked with your profile (sample data)</sub></p>
+
+Every action is also in the [Library API](docs/api.md#search-and-add) and the MCP server. See [Library](docs/user-guide.md#library).
+
+---
+
 ## Sign-in and Tokens
 
 <p align="center"><img src="docs/screenshots/ui-access-light-v3.png" alt="Control Panel, Access section: sign-in required, four named tokens, two for MCP and two for the API, with when and from where each was last used, and the signed-in browser sessions" width="720"><br><sub><b>Control Panel → Access</b>: sign-in, MCP and API tokens, browser sessions (sample data)</sub></p>
@@ -288,7 +305,7 @@ Of each pair of friends, at least one must be reachable from the Internet on its
 | Guide | What it covers |
 |-------|----------------|
 | [Installation](docs/installation.md) | Docker in detail, Plex/Jellyfin and Samba setup, building from source |
-| [User Guide](docs/user-guide.md) | First-run steps, webhooks, the Control Panel, Friends and the Dashboard |
+| [User Guide](docs/user-guide.md) | First-run steps, webhooks, the Control Panel, Friends, the Library and the Dashboard |
 | [Sync Engine](docs/sync-engine.md) | Movies, TV, Watchlist and Music sync, the dead-release reaper, Prowlarr |
 | [Configuration](docs/configuration.md) | Where the configuration lives, every field, history and import, quality scoring, languages, environment variables |
 | [API and MCP Server](docs/api.md) | Sign-in and API tokens, HTTPS, Library API, Friends API, MCP server for AI agents, HTTP endpoint reference |

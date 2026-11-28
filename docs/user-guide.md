@@ -1,6 +1,6 @@
 # User Guide
 
-First-run steps, the Control Panel and the Dashboard.
+First-run steps, the Control Panel, Friends, the Library and the Dashboard.
 
 [← Back to the README](../README.md) · [Documentation index](README.md)
 
@@ -369,6 +369,58 @@ every title is on every node and friends can always help each other.
 On a master the card lists each slave with its state (*aligning*, *in sync*,
 *behind*, *offline*) and what it has received; on a slave it shows the master,
 the entries received and the latest changes.
+
+---
+
+## Library
+
+The Library page shows what the library holds and what needs attention, and adds
+titles without leaving the browser. **Monitor → Library** in the side menu.
+
+```
+http://<your-pi-ip>:9080/library
+```
+
+- **At a glance.** Counts of films, series, episodes and albums; the latest films with
+  their poster, size and tags (2160p, DV, HDR); series with one mark per episode, on
+  disk or missing; the latest albums with their cover. A lamp on each title says how it
+  will start: instantly (head and tail of the file on the SSD warmup), cold, or with no
+  peers.
+- **Needs attention.** Films whose swarm stopped answering, and series with episodes
+  missing between the ones on disk or removed for lack of peers.
+- **A film** opens a panel with its release, size and bitrate, swarm checks and SSD
+  warmup, and three actions: **Open in Plex** (or Jellyfin, whichever is configured),
+  **Replace release** (blacklists the release and runs the movie sync for another) and
+  **Remove** (blacklists it for good).
+- **A series** opens the same panel with its seasons and three actions:
+  **Find missing episodes** searches now, only the seasons with holes; **Replace
+  release** blacklists the releases on disk and searches every season again, swapping
+  each episode only when a new release is found; **Remove** removes every episode and
+  blacklists the show. Both searches follow the TV sync's own rules and never run
+  alongside it.
+
+### Search and add
+
+The search bar under the title searches the library first. Below, **Add to the
+library** lists the films and series on TMDB and the albums on MusicBrainz that the
+library does not hold yet; `/` focuses it from anywhere on the page.
+
+- Choosing a title searches the indexers the way the sync does: films and series with
+  your **Release Selection** profile (Prowlarr and Torrentio, the same gates and
+  score), albums with the music sync's rules (lossless only, seeder floor, size cap).
+  A series asks for the season.
+- Each release shows its tags, size, seeders and score; the best one for your profile
+  comes first. **Add** writes the stub and asks the media server to rescan.
+- **Override filters and search.** Documentaries and small productions often have
+  releases that the profile keeps out: smaller than its size floor, or with fewer
+  seeders. This searches the title once more without the size limits and with 1
+  seeder as the floor (for a series, only the seeder floor); each release then shows,
+  in accent, the gate it misses. The blacklist, the excluded languages and the
+  accepted resolutions still apply, and your profile is not changed.
+- Closing the panel stops the search in progress.
+
+Every action has an API twin: see [Search and add](api.md#search-and-add) and
+[Series actions](api.md#series-actions), or the matching MCP tools.
 
 ---
 
