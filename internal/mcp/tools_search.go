@@ -97,6 +97,7 @@ type Title struct {
 	TMDBID       int    `json:"tmdb_id"`
 	FirstAirDate string `json:"first_air_date,omitempty"`
 	Poster       string `json:"poster,omitempty"` // TMDB poster path, for image.tmdb.org
+	Overview     string `json:"overview,omitempty"`
 }
 
 type ResolveOutput struct {
@@ -118,7 +119,7 @@ func yearOf(date string) int {
 func (s *server) registerSearch(srv *sdk.Server) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "resolve_title",
-		Description: "Find a movie or show on TMDB and return its IMDb id (and TMDB id and first-air date for shows). The first step before search_releases.",
+		Description: "Find a movie or show on TMDB and return its IMDb id (and TMDB id and first-air date for shows), poster path and plot summary. The first step before search_releases.",
 	}, s.resolveTitle)
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "search_releases",
@@ -161,7 +162,7 @@ func (s *server) resolveTitle(ctx context.Context, _ *sdk.CallToolRequest, in Re
 			if err != nil {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("IMDb id of %s unavailable: %v", m.Title, err))
 			}
-			out.Results = append(out.Results, Title{Title: m.Title, Year: yearOf(m.ReleaseDate), IMDB: imdb, TMDBID: m.ID, Poster: m.PosterPath})
+			out.Results = append(out.Results, Title{Title: m.Title, Year: yearOf(m.ReleaseDate), IMDB: imdb, TMDBID: m.ID, Poster: m.PosterPath, Overview: m.Overview})
 		}
 	case "tv":
 		shows, err := s.deps.Backend.SearchTV(ctx, in.Query, year)
@@ -176,7 +177,7 @@ func (s *server) resolveTitle(ctx context.Context, _ *sdk.CallToolRequest, in Re
 			if err != nil {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("IMDb id of %s unavailable: %v", sh.Name, err))
 			}
-			out.Results = append(out.Results, Title{Title: sh.Name, Year: yearOf(sh.FirstAirDate), IMDB: imdb, TMDBID: sh.ID, FirstAirDate: sh.FirstAirDate, Poster: sh.PosterPath})
+			out.Results = append(out.Results, Title{Title: sh.Name, Year: yearOf(sh.FirstAirDate), IMDB: imdb, TMDBID: sh.ID, FirstAirDate: sh.FirstAirDate, Poster: sh.PosterPath, Overview: sh.Overview})
 		}
 	default:
 		return errResult(fmt.Errorf("type must be movie or tv, got %q", in.Type)), out, nil

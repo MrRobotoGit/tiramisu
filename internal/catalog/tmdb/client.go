@@ -51,6 +51,7 @@ type Movie struct {
 	ReleaseDate   string `json:"release_date"`
 	Language      string `json:"original_language"`
 	PosterPath    string `json:"poster_path"`
+	Overview      string `json:"overview"`
 }
 
 // DiscoverResponse is the paginated TMDB response.
@@ -508,6 +509,7 @@ type TVShow struct {
 	Language     string `json:"original_language"`
 	GenreIDs     []int  `json:"genre_ids"`
 	PosterPath   string `json:"poster_path"`
+	Overview     string `json:"overview"`
 }
 
 // TVDetail is the full TV show details response from TMDB.

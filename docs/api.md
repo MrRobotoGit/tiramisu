@@ -200,6 +200,7 @@ holds the answer up to 25 seconds). A job is kept 30 minutes after it ends.
 ```bash
 # Films and shows: TMDB, then Prowlarr + Torrentio with your Release Selection
 # profile (same gates and score as the sync). Candidates come best score first.
+# resolve-title returns up to 5 matches: imdb, tmdb_id, poster path, overview (TMDB plot).
 curl -s -X POST -d '{"query":"Dune","type":"movie","year":1984}' http://127.0.0.1:9080/api/library/resolve-title
 curl -s -X POST -d '{"type":"movie","imdb":"tt0087182","title":"Dune","year":1984}' http://127.0.0.1:9080/api/library/search
 curl -s 'http://127.0.0.1:9080/api/library/jobs/<job_id>?wait=20' | jq '.search.candidates[:3]'
@@ -489,7 +490,7 @@ removes entries:
 
 | Tool | What it does |
 |------|--------------|
-| `resolve_title` | Title → IMDb id (and TMDB id, first-air date for shows) |
+| `resolve_title` | Title → IMDb id (and TMDB id, first-air date for shows), poster path and plot |
 | `search_releases` | Prowlarr + Torrentio search, gated and scored like the sync; returns a job |
 | `get_job` | Polls a search, add or inspect job |
 | `add_release` | Files the candidate you chose; TV releases are checked against the show's names |

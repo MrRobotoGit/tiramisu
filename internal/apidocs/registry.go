@@ -213,7 +213,7 @@ var Groups = []Group{
 	{ID: "search", Name: "Search and add", Desc: `Find a title, search its releases the way the sync does and add the one you choose: the same steps as the MCP tools of the same name, over REST. Searches and adds run as jobs (shared with /mcp): start one, then poll GET /api/library/jobs/{id}. A job is kept 30 minutes after it ends; at most 20 run at once. Errors are {"error":"…"}.`, Endpoints: []Endpoint{
 		{
 			Method: "POST", Path: "/api/library/resolve-title", Summary: "Find a film or a show on TMDB",
-			Desc:     "Up to 5 matches with the IMDb id the search needs, the TMDB id (shows) and the poster path (an image.tmdb.org path). MCP: resolve_title.",
+			Desc:     "Up to 5 matches with the IMDb id the search needs, the TMDB id (shows) and the poster path (an image.tmdb.org path) and TMDB's plot summary. MCP: resolve_title.",
 			ParamsIn: "body",
 			Params: []Param{
 				{"query", "string", true, "Title to look up"},
@@ -221,7 +221,7 @@ var Groups = []Group{
 				{"year", "int", false, "Release or first-air year, narrows the match"},
 			},
 			Example:  "curl -X POST -H 'Authorization: Bearer tmr_…' -H 'Content-Type: application/json' \\\n  -d '{\"query\":\"Dune\",\"type\":\"movie\",\"year\":1984}' {{ORIGIN}}/api/library/resolve-title",
-			Response: "{\n  \"results\": [\n    {\"title\": \"Dune\", \"year\": 1984, \"imdb\": \"tt0087182\", \"tmdb_id\": 841, \"poster\": \"/b1b3x9ab.jpg\"}\n  ]\n}",
+			Response: "{\n  \"results\": [\n    {\"title\": \"Dune\", \"year\": 1984, \"imdb\": \"tt0087182\", \"tmdb_id\": 841, \"poster\": \"/b1b3x9ab.jpg\", \"overview\": \"In the year 10,191…\"}\n  ]\n}",
 			OK:       200,
 			Errors:   []Status{{400, "missing query, type not movie or tv"}, {502, "TMDB unreachable"}},
 		},
