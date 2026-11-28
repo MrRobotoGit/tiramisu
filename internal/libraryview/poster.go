@@ -55,12 +55,19 @@ type posters struct {
 	mb       *musicimport.MusicBrainz
 }
 
-// meta is what upstream said about a title. Found false: it does not know it. Director holds
-// the film's directors or the show's creators.
+// meta is what upstream said about a title. Found false: it does not know it. People are the
+// film's directors or the show's creators, Cast a film's first billed actors; Director holds the
+// names of records written before V 2, which are asked for again.
 type meta struct {
-	Found    bool     `json:"found"`
-	Director []string `json:"director,omitempty"`
+	Found    bool          `json:"found"`
+	V        int           `json:"v,omitempty"`
+	Director []string      `json:"director,omitempty"`
+	People   []tmdb.Credit `json:"people,omitempty"`
+	Cast     []tmdb.Credit `json:"cast,omitempty"`
 }
+
+// metaVersion is the record a details read trusts: older ones lack the people's ids.
+const metaVersion = 2
 
 // fetchFunc asks upstream about one title: the record, the image URL ("" for none), and an
 // error about the record alone (the image is still stored, the record is asked for again).
@@ -142,7 +149,7 @@ func (p *posters) known(stem string, details bool) bool {
 	img, rec := p.paths(stem)
 	fi, err := os.Stat(rec)
 	if details {
-		return err == nil
+		return err == nil && readMeta(rec).V >= metaVersion
 	}
 	if _, ierr := os.Stat(img); ierr == nil {
 		return true
@@ -163,10 +170,11 @@ func (p *posters) get(ctx context.Context, stem string, fetch fetchFunc) (string
 	return "", errNoPoster
 }
 
-// people returns the credited names, "" when unknown; the drawer waits directorWait at most.
-func (p *posters) people(ctx context.Context, stem string, fetch fetchFunc) string {
+// credits returns the people and cast upstream credits, nil when unknown; the drawer waits
+// directorWait at most.
+func (p *posters) credits(ctx context.Context, stem string, fetch fetchFunc) (people, cast []tmdb.Credit) {
 	_, rec := p.paths(stem)
-	if _, err := os.Stat(rec); err != nil {
+	if !p.known(stem, true) {
 		wctx, cancel := context.WithTimeout(ctx, directorWait)
 		defer cancel()
 		if err := p.ensure(wctx, stem, true, fetch); err != nil && !errors.Is(err, context.DeadlineExceeded) &&
@@ -174,23 +182,39 @@ func (p *posters) people(ctx context.Context, stem string, fetch fetchFunc) stri
 			p.logf("[Library] details %s: %s", stem, redact(err))
 		}
 	}
-	data, err := os.ReadFile(rec)
-	if err != nil {
-		return ""
+	m := readMeta(rec)
+	if m.V < metaVersion { // an old record while the new one is on its way: names without ids
+		for _, n := range m.Director {
+			people = append(people, tmdb.Credit{Name: n})
+		}
+		return people, nil
 	}
-	var m meta
-	if json.Unmarshal(data, &m) != nil {
-		return ""
-	}
-	return strings.Join(m.Director, " & ")
+	return m.People, m.Cast
 }
 
-// director is people for a film.
-func (p *posters) director(ctx context.Context, imdb string) string {
-	if !reIMDB.MatchString(imdb) {
-		return ""
+func readMeta(path string) meta {
+	var m meta
+	if data, err := os.ReadFile(path); err == nil {
+		json.Unmarshal(data, &m)
 	}
-	return p.people(ctx, imdb, p.movieFetch(imdb))
+	return m
+}
+
+// names joins credits the way the drawer prints them.
+func names(cs []tmdb.Credit) string {
+	out := make([]string, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, c.Name)
+	}
+	return strings.Join(out, " & ")
+}
+
+// movieCredits is credits for a film.
+func (p *posters) movieCredits(ctx context.Context, imdb string) (people, cast []tmdb.Credit) {
+	if !reIMDB.MatchString(imdb) {
+		return nil, nil
+	}
+	return p.credits(ctx, imdb, p.movieFetch(imdb))
 }
 
 // ensure runs one fetch per title at a time: later askers wait for it and share its outcome.
@@ -293,13 +317,13 @@ func (p *posters) movieFetch(imdb string) fetchFunc {
 		}
 		id, poster, err := c.FindMovie(ctx, imdb)
 		if errors.Is(err, tmdb.ErrNotFound) {
-			return meta{}, "", nil, nil
+			return meta{V: metaVersion}, "", nil, nil
 		}
 		if err != nil {
 			return meta{}, "", nil, err
 		}
-		directors, derr := c.MovieDirectors(ctx, id)
-		return meta{Found: true, Director: directors}, tmdbImage(poster), derr, nil
+		directors, cast, derr := c.MovieCredits(ctx, id)
+		return meta{Found: true, V: metaVersion, People: directors, Cast: cast}, tmdbImage(poster), derr, nil
 	}
 }
 
@@ -312,12 +336,12 @@ func (p *posters) showFetch(name, year string) fetchFunc {
 		}
 		poster, creators, err := c.TVArt(ctx, name, year)
 		if errors.Is(err, tmdb.ErrNotFound) {
-			return meta{}, "", nil, nil
+			return meta{V: metaVersion}, "", nil, nil
 		}
 		if err != nil {
 			return meta{}, "", nil, err
 		}
-		return meta{Found: true, Director: creators}, tmdbImage(poster), nil, nil
+		return meta{Found: true, V: metaVersion, People: creators}, tmdbImage(poster), nil, nil
 	}
 }
 

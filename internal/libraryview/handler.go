@@ -112,6 +112,43 @@ func Register(mux *http.ServeMux, d Deps) *View {
 			p.serveImage(w, r, "tmdb-rg-"+rg, p.coverFetch(rg))
 		})
 	}
+	pg := &pages{}
+	// A person's page: TMDB details and credits, matched against the library.
+	mux.HandleFunc("GET /api/library-view/person", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.Atoi(r.URL.Query().Get("id"))
+		if err != nil || id <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id is a TMDB person id"})
+			return
+		}
+		if p == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "TMDB is not configured"})
+			return
+		}
+		page, err := v.Person(r.Context(), p, pg, id)
+		switch {
+		case errors.Is(err, errNoKey):
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "no TMDB key configured"})
+		case err != nil:
+			v.d.Logf("[Library] person %d: %s", id, redact(err))
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "TMDB did not answer; try again in a moment"})
+		default:
+			writeJSON(w, http.StatusOK, page)
+		}
+	})
+	// An artist's page: the albums held and the related artists held too.
+	mux.HandleFunc("GET /api/library-view/artist", func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimSpace(r.URL.Query().Get("name"))
+		if name == "" || len(name) > 200 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name is the artist's name"})
+			return
+		}
+		page, err := v.Artist(r.Context(), pg, name)
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the library cannot be read right now"})
+			return
+		}
+		writeJSON(w, http.StatusOK, page)
+	})
 	// Which titles of a search the library already holds (the page hides them).
 	mux.HandleFunc("POST /api/library-view/present", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -157,7 +194,8 @@ func Register(mux *http.ServeMux, d Deps) *View {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such film"})
 		default:
 			if p != nil {
-				d.Director = p.director(r.Context(), d.IMDB)
+				d.People, d.Cast = p.movieCredits(r.Context(), d.IMDB)
+				d.Director = names(d.People)
 			}
 			writeJSON(w, http.StatusOK, d)
 		}
@@ -188,7 +226,8 @@ func Register(mux *http.ServeMux, d Deps) *View {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such show"})
 		default:
 			if p != nil {
-				d.Creator = p.people(r.Context(), showStem(key), p.showFetch(d.Name, d.Year))
+				d.People, _ = p.credits(r.Context(), showStem(key), p.showFetch(d.Name, d.Year))
+				d.Creator = names(d.People)
 			}
 			writeJSON(w, http.StatusOK, d)
 		}

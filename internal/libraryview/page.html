@@ -97,6 +97,27 @@
 .drawer .acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .drawer .acts .spacer { flex: 1; }
 .drawer .note { font-size: 11px; color: var(--ink3); margin: 0; }
+/* Names you can follow: the text's own colour, underlined; nothing new to learn. */
+.lk { border: 0; padding: 0; background: none; font: inherit; color: var(--ink); text-decoration: underline; text-decoration-color: var(--hair2); text-underline-offset: 2px; cursor: pointer; }
+.lk:hover { text-decoration-color: var(--ink); }
+.drawer .dback { display: flex; align-items: center; gap: 6px; padding: 12px 24px 0; }
+.drawer .dback[hidden] { display: none; }
+.drawer .dback .lk { text-decoration: none; color: var(--ink2); font-size: 11px; font-weight: 500; }
+.drawer .dback .lk::before { content: '‹'; margin-right: 6px; font-size: 13px; }
+.drawer .who { display: flex; flex-direction: column; gap: 4px; }
+.drawer .who .bio { margin: 4px 0 0; font-size: 11px; line-height: 1.45; color: var(--ink2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.drawer .held { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 12px; }
+.drawer .held button { display: flex; flex-direction: column; gap: 4px; border: 0; padding: 0; background: none; text-align: left; font: inherit; color: var(--ink); cursor: pointer; min-width: 0; }
+.drawer .held .poster { width: 100%; }
+.drawer .held .nm { font-size: 11px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drawer .held .sub { font-size: 10px; color: var(--ink3); }
+.drawer .crow { display: flex; align-items: center; gap: 12px; padding: 6px 0; width: 100%; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.drawer .crow .go { font-size: 11px; font-weight: 500; color: var(--ink2); white-space: nowrap; }
+.drawer .crow:hover .go { color: var(--ink); }
+.drawer .crow .t { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.drawer .crow .t span:first-child { font-weight: 500; }
+.drawer .crow .t span:last-child { font-size: 11px; color: var(--ink3); }
+.drawer .rel-names { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .drawer .plot { margin: 2px 0 0; font-size: 11px; line-height: 1.45; color: var(--ink2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
 .err-text { color: var(--accent-ink); }
 .status { font-size: 11px; color: var(--ink2); }
@@ -219,7 +240,7 @@
   .album { grid-template-columns: 32px minmax(0, 1fr) auto; }
   .add-albums, .searching #albums { grid-template-columns: minmax(0, 1fr); }
   .album .fm { display: none; }
-  .drawer .dh, .drawer .db { padding-left: 16px; padding-right: 16px; }
+  .drawer .dh, .drawer .db, .drawer .dback { padding-left: 16px; padding-right: 16px; }
   /* On a phone the drawer is a sheet from the bottom, like the swarm's details. */
   .drawer { inset: auto 0 0 0; width: auto; max-height: 88dvh; border-left: 0; border-radius: 14px 14px 0 0; transform: translateY(100%); overscroll-behavior: contain; z-index: 61; padding-bottom: env(safe-area-inset-bottom, 0px); }
   .drawer.open { box-shadow: none; }
@@ -316,6 +337,7 @@
 <aside class="drawer" id="drawer" aria-label="Film" aria-hidden="true">
   <div class="sw-grab" aria-hidden="true"></div>
   <div class="dh"><span class="label" id="drawer-kind">Film</span><span class="spacer"></span><button type="button" class="key" id="drawer-close" aria-label="Close">✕</button></div>
+  <div class="dback" id="drawer-back" hidden></div>
   <div class="db" id="drawer-body"></div>
 </aside>
 
@@ -368,7 +390,7 @@
       <div class="strip">${(s.seasons || []).map(se => `<div class="season"><span class="sn">S${se.n}</span><div class="eps">${se.episodes.map((e, i) => `<i class="ep${e === 'missing' ? ' missing' : ''}" title="${epCode(se.n, i)}${e === 'missing' ? ' missing' : ''}"></i>`).join('')}</div></div>`).join('')}</div></div></div>`;
   const coverImg = a => `<img src="/api/library-view/art?artist=${encodeURIComponent(a.artist)}&album=${encodeURIComponent(a.album)}" loading="lazy" alt="" onerror="this.remove()">`;
   const albumRow = a => `<div class="album"><span class="cv">${coverImg(a)}</span><div class="na"><span class="al"><span>${esc(a.album)}</span>${a.new ? '<span class="chip-tag sig-yellow">New</span>' : ''}</span>
-      <span class="ar">${esc(a.artist)}${a.failing ? ` · <span class="bad">${a.failing} failing</span>` : ''}</span></div>
+      <span class="ar"><button type="button" class="lk" data-artist="${esc(a.artist)}">${esc(a.artist)}</button>${a.failing ? ` · <span class="bad">${a.failing} failing</span>` : ''}</span></div>
       <span class="mo">${esc(a.year)}</span><span class="mo fm">${esc(a.format)}</span></div>`;
   const rows = { films: filmCard, shows: showRow, albums: albumRow };
   function issueRow(i) {
@@ -529,6 +551,7 @@
     try { d = await getJSON('/api/library-view/title?path=' + encodeURIComponent(path)); }
     catch (e) { if (mine === opening) $('drawer-body').innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; return; }
     if (mine !== opening) return; // another film was opened meanwhile
+    here = { label: d.title, open: () => openFilm(path) };
     const chips = [...(d.tags || []), ...(d.audio || [])].map(c => `<span class="chip-tag">${esc(c)}</span>`).join('');
     const fact = (k, v, mono) => v ? `<div class="fact"><span class="k">${k}</span><span class="v${mono ? ' mono' : ''}">${esc(v)}</span></div>` : '';
     const swarm = d.failures
@@ -538,11 +561,12 @@
     $('drawer-body').innerHTML = `
       <div class="top"><span class="poster t3">${posterImg(d.imdb)}</span><div class="tx">
         <h2 class="h2">${esc(d.title)}</h2>
-        <span class="small faint">${esc(join(d.year, dur(d.duration_sec), d.director))}</span>
+        <span class="small faint">${[esc(join(d.year, dur(d.duration_sec))), credits(d.people)].filter(Boolean).join(' · ')}</span>
         <span class="rd${d.ready === 'dead' ? ' dead' : ''}"><span class="${lampCls(d.ready)}"></span>${readyTxt(d.ready)}</span>
         <div class="chips">${chips}</div></div></div>
       <hr class="divider">
       <div class="facts">
+        ${d.cast && d.cast.length ? `<div class="fact"><span class="k">With</span><span class="v">${d.cast.map(c => `<button type="button" class="lk" data-person="${c.id}">${esc(c.name)}</button>`).join(', ')}</span></div>` : ''}
         ${fact('Release', d.path.split('/').pop(), true)}
         ${fact('Size', join(gb(d.size), d.bitrate_kbps ? Math.round(d.bitrate_kbps / 1000) + ' Mbps average' : ''))}
         ${fact('Swarm', swarm)}
@@ -564,9 +588,15 @@
     const show = e.target.closest && e.target.closest('[data-series][role=button]');
     if (show && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openSeries(show.dataset.series, show); }
   });
+  // Following a name keeps where it was followed from: ‹ goes back. Opening from the page starts over.
+  let navStack = [], here = null, navKeep = false;
   function openDrawer(kind, from) {
     dropSearch();
-    opener = from || null;
+    if (!navKeep) { navStack = []; opener = from || null; }
+    navKeep = false; here = null;
+    const prev = navStack[navStack.length - 1];
+    $('drawer-back').hidden = !prev;
+    $('drawer-back').innerHTML = prev ? `<button type="button" class="lk" id="nav-back">${esc(prev.label)}</button>` : '';
     $('drawer-kind').textContent = kind;
     drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false');
     $('drawer-scrim').hidden = false;
@@ -574,6 +604,9 @@
     $('drawer-close').focus({ focusVisible: false });
     return ++opening;
   }
+  function follow(open) { if (here) navStack.push(here); navKeep = true; open(); }
+  function goBack() { const prev = navStack.pop(); if (prev) { navKeep = true; prev.open(); } }
+  const credits = cs => (cs || []).map(c => c.id ? `<button type="button" class="lk" data-person="${c.id}">${esc(c.name)}</button>` : esc(c.name)).join(' & ');
   const showArt = key => `<img src="/api/library-view/art?show=${encodeURIComponent(key)}" loading="lazy" alt="" onerror="this.remove()">`;
   async function openSeries(key, from) {
     const mine = openDrawer('Series', from);
@@ -581,6 +614,7 @@
     try { d = await getJSON('/api/library-view/series?key=' + encodeURIComponent(key)); }
     catch (e) { if (mine === opening) $('drawer-body').innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; return; }
     if (mine !== opening) return;
+    here = { label: d.name, open: () => openSeries(key) };
     const fact = (k, v) => v ? `<div class="fact"><span class="k">${k}</span><span class="v">${esc(v)}</span></div>` : '';
     const seasons = (d.seasons || []).map(se => {
       const have = se.episodes.filter(e => e === 'disk').length, tot = se.episodes.length;
@@ -593,7 +627,7 @@
     $('drawer-body').innerHTML = `
       <div class="top"><span class="poster t3">${showArt(d.key)}</span><div class="tx">
         <h2 class="h2">${esc(d.name)}</h2>
-        <span class="small faint">${esc(join(d.year, nSeasons ? `${nSeasons} season${nSeasons === 1 ? '' : 's'}` : '', d.creator))}</span>
+        <span class="small faint">${[esc(join(d.year, nSeasons ? `${nSeasons} season${nSeasons === 1 ? '' : 's'}` : '')), credits(d.people)].filter(Boolean).join(' · ')}</span>
         <span class="rd${d.ready === 'dead' ? ' dead' : ''}"><span class="${lampCls(d.ready)}"></span>${readyTxt(d.ready)}</span>
         <div class="chips">${(d.tags || []).map(c => `<span class="chip-tag">${esc(c)}</span>`).join('')}</div></div></div>
       <hr class="divider">
@@ -636,7 +670,7 @@
     el.querySelector('.d').textContent = detail || '';
     if (!detail) el.querySelector('.d').remove();
     if (scope.classList.contains('issue')) scope.append(el);
-    else (src.closest('.acts, .acts2, .rel') || src).after(el);
+    else (src.closest('.acts, .acts2, .rel, .crow') || src).after(el);
     return el;
   }
   // After a removal the drawer or row keeps only the outcome: its buttons no longer apply.
@@ -891,6 +925,7 @@
   }
   async function openAdd(t, from) {
     const mine = openDrawer('Add', from);
+    here = { label: t.title, open: () => openAdd(t) };
     const seasonsBox = t.kind === 'tv' ? '<div class="seg sm" id="add-seasons" role="group" aria-label="Season"><span class="small faint">Reading seasons…</span></div>' : '';
     $('drawer-body').innerHTML = `
       <div class="top"><span class="poster t3">${tmdbImg(t.poster)}</span><div class="tx">
@@ -999,9 +1034,10 @@
   }
   async function openAddAlbum(a, from) {
     const mine = openDrawer('Add', from);
+    here = { label: a.title, open: () => openAddAlbum(a) };
     $('drawer-body').innerHTML = `
       <div class="top"><span class="album-cover">${rgImg(a.rg_id)}</span><div class="tx">
-        <h2 class="h2">${esc(a.title)}</h2><span class="small faint">${esc(join(a.artist, a.year, 'album'))}</span></div></div>
+        <h2 class="h2">${esc(a.title)}</h2><span class="small faint"><button type="button" class="lk" data-artist="${esc(a.artist)}">${esc(a.artist)}</button> · ${esc(join(a.year, 'album'))}</span></div></div>
       <hr class="divider">
       <div class="rels" id="rels"></div>
       <p class="note">Searched with the music sync's rules (Prowlarr, lossless only, seeder floor and size cap from Music discovery). Add files it as the sync would: MusicBrainz track ids, library naming, cue images split per track.</p>`;
@@ -1045,6 +1081,89 @@
     const a = e.target.closest('[data-add-album]');
     if (a) openAddAlbum(add.shownAlbums[Number(a.dataset.addAlbum)], a);
   });
+
+  // ----- people and artists: names are links, their page opens in the same drawer -----
+  const kindTxt = { movie: 'film', tv: 'series' };
+  // A title not held: the whole row opens its card, the Add drawer (poster, plot, releases).
+  const crow = (title, sub, attrs) => `<button type="button" class="crow" ${attrs}><span class="t"><span>${esc(title)}</span><span>${esc(sub)}</span></span><span class="go">Open ›</span></button>`;
+  const moreRows = (rows, n, id) => rows.length <= n ? rows.join('') : rows.slice(0, n).join('') + `<div id="${id}" hidden>${rows.slice(n).join('')}</div><button type="button" class="btn sm ghost more" data-unhide="${id}">Show ${num(rows.length - n)} more</button>`;
+  async function openPerson(id, from) {
+    const mine = openDrawer('Person', from);
+    let d;
+    try { d = await getJSON('/api/library-view/person?id=' + encodeURIComponent(id)); }
+    catch (e) { if (mine === opening) $('drawer-body').innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; return; }
+    if (mine !== opening) return;
+    here = { label: d.name, open: () => openPerson(id) };
+    const life = d.born ? (d.died ? `${d.born}–${d.died}` : `b. ${d.born}`) : '';
+    const held = d.in_library.map((h, i) => `<button type="button" data-held="${i}"><span class="poster t${i % 4}">${h.kind === 'film' ? posterImg(h.imdb) : showArt(h.key)}</span>
+        <span class="nm">${esc(h.title)}</span><span class="sub">${esc(join(h.year, h.role))}</span></button>`).join('');
+    const toAdd = d.to_add.map((c, i) => crow(c.title, join(c.year, kindTxt[c.kind], c.role), `data-credit="${i}"`));
+    $('drawer-body').innerHTML = `
+      <div class="who"><span class="label">${esc(d.known_for || 'Person')}</span><h2 class="h2">${esc(d.name)}</h2>
+        <span class="small faint">${esc(join(life, d.place))}</span>${d.bio ? `<p class="bio">${esc(d.bio)}</p>` : ''}</div>
+      <hr class="divider">
+      <div><div class="sec-head"><span class="label ink">In your library</span><span class="n">${num(d.in_library.length)}</span></div>
+        ${held ? `<div class="held">${held}</div>` : '<p class="note">Nothing of theirs yet.</p>'}</div>
+      <hr class="divider">
+      <div><div class="sec-head"><span class="label ink">Not in your library</span><span class="n">${num(d.to_add.length)}</span></div>
+        ${toAdd.length ? moreRows(toAdd, 8, 'credits-rest') : '<p class="note">TMDB credits them with nothing else.</p>'}</div>
+      <p class="note">TMDB filmography, newest first. A title opens its card in the Add drawer, searched with the same profile.</p>`;
+    const body = $('drawer-body');
+    body.querySelectorAll('[data-held]').forEach(b => b.onclick = () => {
+      const h = d.in_library[Number(b.dataset.held)];
+      follow(() => h.kind === 'film' ? openFilm(h.path) : openSeries(h.key));
+    });
+    body.querySelectorAll('[data-credit]').forEach(b => b.onclick = () => addCredit(b, d.to_add[Number(b.dataset.credit)]));
+  }
+  // A credit carries TMDB's id, not the IMDb id the search needs: resolve-title finds it.
+  async function addCredit(btn, c) {
+    const go = btn.querySelector('.go'), was = go.textContent;
+    btn.disabled = true; go.textContent = 'Opening…';
+    const undo = () => { btn.disabled = false; go.textContent = was; };
+    try {
+      const r = await post('/api/library/resolve-title', { query: c.title, type: c.kind, year: c.year || undefined });
+      const t = (r.results || []).find(x => x.tmdb_id === c.tmdb_id) || (r.results || [])[0];
+      if (!t || !t.imdb) throw new Error('TMDB gave no IMDb id for this title, which the search needs');
+      undo();
+      follow(() => openAdd(Object.assign(t, { kind: c.kind, overview: t.overview || c.overview }), btn));
+    } catch (e) { undo(); feedback(btn, 'err', `Could not open ${c.title}`, e.message); }
+  }
+  async function openArtist(name, from) {
+    const mine = openDrawer('Artist', from);
+    here = { label: name, open: () => openArtist(name) };
+    $('drawer-body').innerHTML = `<div class="who"><h2 class="h2">${esc(name)}</h2></div>
+      <hr class="divider"><div id="ar-lib"><p class="note">Reading…</p></div>
+      <hr class="divider"><div id="ar-disc"><div class="sec-head"><span class="label ink">Discography</span></div><p class="note">Asking MusicBrainz…</p></div>
+      <div id="ar-rel"></div>
+      <p class="note">Discography from MusicBrainz (studio albums, EPs, soundtracks); an album opens its card in the Add drawer. Related artists come from Deezer, the similarity the music discovery uses, kept to those you have.</p>`;
+    const alive = () => mine === opening;
+    getJSON('/api/library-view/artist?name=' + encodeURIComponent(name)).then(d => {
+      if (!alive()) return;
+      $('ar-lib').innerHTML = `<div class="sec-head"><span class="label ink">In your library</span><span class="n">${num(d.in_library.length)}</span></div>`
+        + (d.in_library.length ? d.in_library.map(albumRow).join('') : '<p class="note">No album of theirs yet.</p>');
+      $('ar-lib').querySelectorAll('.lk[data-artist]').forEach(b => b.replaceWith(b.textContent)); // this page already
+      $('ar-rel').innerHTML = d.related.length || d.warning ? `<hr class="divider"><div class="sec-head"><span class="label ink">Related, in your library</span></div>`
+        + (d.warning ? `<p class="note err-text">${esc(d.warning)}</p>` : `<div class="rel-names">${d.related.map(n => `<button type="button" class="lk" data-artist="${esc(n)}">${esc(n)}</button>`).join('')}</div>`) : '';
+    }).catch(e => { if (alive()) $('ar-lib').innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; });
+    post('/api/library/resolve-album', { artist: name }).then(r => {
+      if (!alive()) return;
+      const missing = (r.albums || []).filter(a => !a.present);
+      const rows = missing.map((a, i) => crow(a.title, join(a.year, a.type === 'EP' ? 'EP' : (a.type || 'album').toLowerCase()), `data-disc="${i}"`));
+      $('ar-disc').innerHTML = `<div class="sec-head"><span class="label ink">Discography</span><span class="n">${num(missing.length)} not in your library</span></div>`
+        + (r.warning ? `<p class="note err-text">${esc(r.warning)}</p>` : '')
+        + (rows.length ? moreRows(rows, 8, 'disc-rest') : '<p class="note">You have every album MusicBrainz lists.</p>');
+      $('ar-disc').querySelectorAll('[data-disc]').forEach(b => b.onclick = () => { const a = missing[Number(b.dataset.disc)]; follow(() => openAddAlbum(a, b)); });
+    }).catch(e => { if (alive()) $('ar-disc').innerHTML = `<div class="sec-head"><span class="label ink">Discography</span></div><p class="note err-text">${esc(e.message)}</p>`; });
+  }
+  document.addEventListener('click', e => {
+    const p = e.target.closest('[data-person]');
+    if (p) { e.stopPropagation(); const id = p.dataset.person; drawer.contains(p) ? follow(() => openPerson(id)) : openPerson(id, p); return; }
+    const a = e.target.closest('[data-artist]');
+    if (a) { e.stopPropagation(); const n = a.dataset.artist; drawer.contains(a) ? follow(() => openArtist(n)) : openArtist(n, a); return; }
+    if (e.target.closest('#nav-back')) { goBack(); return; }
+    const u = e.target.closest('[data-unhide]');
+    if (u) { $(u.dataset.unhide).hidden = false; u.remove(); }
+  }, true);
 
   window.TiramisuLibrary = { reload: load, openFilm, openSeries, getJSON, render, state, drawerActions, feedback };
   load(false);

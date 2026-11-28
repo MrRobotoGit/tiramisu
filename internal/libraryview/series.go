@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"tiramisu/internal/catalog/tmdb"
 	"tiramisu/internal/library"
 	"tiramisu/internal/metadb"
 	"tiramisu/internal/syncer/engines"
@@ -24,17 +25,18 @@ type seriesData struct {
 // SeriesDetail is the drawer of one show.
 type SeriesDetail struct {
 	Show
-	Tags      []string `json:"tags"`
-	Missing   string   `json:"missing,omitempty"`
-	Size      int64    `json:"size"`
-	OnDisk    int      `json:"on_disk"`
-	Failing   int      `json:"failing"` // releases with failed reachability checks
-	LastFail  int64    `json:"last_fail,omitempty"`
-	Instant   int      `json:"instant"` // episodes whose head and tail are on SSD
-	Creator   string   `json:"creator,omitempty"`
-	OpenIn    string   `json:"open_in,omitempty"`
-	OpenURL   string   `json:"open_url,omitempty"`
-	CanSearch bool     `json:"can_search"` // a TV sync to search with is wired and free to run
+	Tags      []string      `json:"tags"`
+	Missing   string        `json:"missing,omitempty"`
+	Size      int64         `json:"size"`
+	OnDisk    int           `json:"on_disk"`
+	Failing   int           `json:"failing"` // releases with failed reachability checks
+	LastFail  int64         `json:"last_fail,omitempty"`
+	Instant   int           `json:"instant"` // episodes whose head and tail are on SSD
+	Creator   string        `json:"creator,omitempty"`
+	People    []tmdb.Credit `json:"people,omitempty"` // the creators, with the ids their pages take
+	OpenIn    string        `json:"open_in,omitempty"`
+	OpenURL   string        `json:"open_url,omitempty"`
+	CanSearch bool          `json:"can_search"` // a TV sync to search with is wired and free to run
 }
 
 func (v *View) seriesData(key string) (*seriesData, *index, bool, error) {

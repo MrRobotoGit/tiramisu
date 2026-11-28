@@ -398,6 +398,11 @@ http://<your-pi-ip>:9080/library
   each episode only when a new release is found; **Remove** removes every episode and
   blacklists the show. Both searches follow the TV sync's own rules and never run
   alongside it.
+- **Names are links.** A film's director and first billed actors, a series' creators and
+  an album's artist open their page in the same panel: what the library holds of theirs,
+  then what it does not (the TMDB filmography, or the MusicBrainz discography and the
+  related artists you already have). A title you do not hold opens its card in the Add
+  panel; **‹** goes back.
 
 ### Search and add
 

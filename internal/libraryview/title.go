@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"tiramisu/internal/catalog/tmdb"
 	"tiramisu/internal/mkvinfo"
 )
 
@@ -14,20 +15,22 @@ const headProbe = 2 << 20
 // Detail is the drawer of one film: what the engine knows, nothing fetched from the swarm.
 type Detail struct {
 	Film
-	Audio       []string `json:"audio"`
-	Release     string   `json:"release,omitempty"` // torrent name
-	TorrentAdd  int64    `json:"torrent_added,omitempty"`
-	LastUsed    int64    `json:"last_used,omitempty"`
-	HeadBytes   int64    `json:"head_bytes"`
-	TailReady   bool     `json:"tail_ready"`
-	DurationSec int64    `json:"duration_sec,omitempty"`
-	BitrateKbps int64    `json:"bitrate_kbps,omitempty"`
-	Director    string   `json:"director,omitempty"`
-	OpenIn      string   `json:"open_in,omitempty"`  // "Plex" or "Jellyfin"
-	OpenURL     string   `json:"open_url,omitempty"` // that server's web app, searching this title
-	Failures    int      `json:"failures,omitempty"`
-	FirstFail   int64    `json:"first_fail,omitempty"`
-	LastFail    int64    `json:"last_fail,omitempty"`
+	Audio       []string      `json:"audio"`
+	Release     string        `json:"release,omitempty"` // torrent name
+	TorrentAdd  int64         `json:"torrent_added,omitempty"`
+	LastUsed    int64         `json:"last_used,omitempty"`
+	HeadBytes   int64         `json:"head_bytes"`
+	TailReady   bool          `json:"tail_ready"`
+	DurationSec int64         `json:"duration_sec,omitempty"`
+	BitrateKbps int64         `json:"bitrate_kbps,omitempty"`
+	Director    string        `json:"director,omitempty"`
+	People      []tmdb.Credit `json:"people,omitempty"`   // the directors, with the ids their pages take
+	Cast        []tmdb.Credit `json:"cast,omitempty"`     // the first billed actors
+	OpenIn      string        `json:"open_in,omitempty"`  // "Plex" or "Jellyfin"
+	OpenURL     string        `json:"open_url,omitempty"` // that server's web app, searching this title
+	Failures    int           `json:"failures,omitempty"`
+	FirstFail   int64         `json:"first_fail,omitempty"`
+	LastFail    int64         `json:"last_fail,omitempty"`
 }
 
 // Title returns the drawer for a film, by its FUSE-relative path; false when unknown.

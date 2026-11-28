@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"sort"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -655,40 +656,90 @@ func (c *Client) FindMovie(ctx context.Context, imdbID string) (int, string, err
 	return result.MovieResults[0].ID, result.MovieResults[0].PosterPath, nil
 }
 
-// MovieDirectors returns the directors credited on a movie, in TMDB's order.
-func (c *Client) MovieDirectors(ctx context.Context, tmdbID int) ([]string, error) {
-	if err := c.limiter.Wait(ctx); err != nil {
-		return nil, err
-	}
-	urlStr := fmt.Sprintf("%s/movie/%d/credits?api_key=%s", baseURL, tmdbID, c.apiKey)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, urlStr, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := catalog.Do(ctx, c.http, req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("TMDB answered %d", resp.StatusCode)
-	}
+// Credit is a person TMDB credits on a title, with the id their own page is asked by.
+type Credit struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
+// castShown is how many of a film's actors the credits keep: the billing order's top.
+const castShown = 3
+
+// MovieCredits returns a film's directors and its first billed actors.
+func (c *Client) MovieCredits(ctx context.Context, tmdbID int) (directors, cast []Credit, err error) {
 	var result struct {
+		Cast []struct {
+			ID    int    `json:"id"`
+			Name  string `json:"name"`
+			Order int    `json:"order"`
+		} `json:"cast"`
 		Crew []struct {
+			ID   int    `json:"id"`
 			Name string `json:"name"`
 			Job  string `json:"job"`
 		} `json:"crew"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&result); err != nil {
-		return nil, err
+	if err := c.getJSON(ctx, fmt.Sprintf("%s/movie/%d/credits?api_key=%s", baseURL, tmdbID, c.apiKey), 4<<20, &result); err != nil {
+		return nil, nil, err
 	}
-	var out []string
 	for _, m := range result.Crew {
-		if m.Job == "Director" && !slices.Contains(out, m.Name) {
-			out = append(out, m.Name)
+		if m.Job == "Director" && !slices.Contains(directors, Credit{ID: m.ID, Name: m.Name}) {
+			directors = append(directors, Credit{ID: m.ID, Name: m.Name})
 		}
 	}
-	return out, nil
+	sort.SliceStable(result.Cast, func(a, b int) bool { return result.Cast[a].Order < result.Cast[b].Order })
+	for _, m := range result.Cast {
+		if len(cast) == castShown {
+			break
+		}
+		cast = append(cast, Credit{ID: m.ID, Name: m.Name})
+	}
+	return directors, cast, nil
+}
+
+// Person is what TMDB knows about someone, for their page.
+type Person struct {
+	ID           int    `json:"id"`
+	Name         string `json:"name"`
+	KnownFor     string `json:"known_for_department"`
+	Birthday     string `json:"birthday"`
+	Deathday     string `json:"deathday"`
+	PlaceOfBirth string `json:"place_of_birth"`
+	Biography    string `json:"biography"`
+}
+
+// PersonCredit is one title someone is credited on, as an actor (Character) or crew (Job).
+type PersonCredit struct {
+	MediaType     string `json:"media_type"` // movie or tv
+	ID            int    `json:"id"`
+	Title         string `json:"title"` // movie
+	OriginalTitle string `json:"original_title"`
+	Name          string `json:"name"` // tv
+	OriginalName  string `json:"original_name"`
+	ReleaseDate   string `json:"release_date"`
+	FirstAirDate  string `json:"first_air_date"`
+	PosterPath    string `json:"poster_path"`
+	Overview      string `json:"overview"`
+	GenreIDs      []int  `json:"genre_ids"`
+	Character     string `json:"character"`
+	Job           string `json:"job"`
+	EpisodeCount  int    `json:"episode_count"`
+}
+
+// PersonDetails returns someone's details and every title they are credited on (cast first, then crew).
+func (c *Client) PersonDetails(ctx context.Context, id int) (*Person, []PersonCredit, error) {
+	var p Person
+	if err := c.getJSON(ctx, fmt.Sprintf("%s/person/%d?api_key=%s", baseURL, id, c.apiKey), 1<<20, &p); err != nil {
+		return nil, nil, err
+	}
+	var credits struct {
+		Cast []PersonCredit `json:"cast"`
+		Crew []PersonCredit `json:"crew"`
+	}
+	if err := c.getJSON(ctx, fmt.Sprintf("%s/person/%d/combined_credits?api_key=%s", baseURL, id, c.apiKey), 8<<20, &credits); err != nil {
+		return nil, nil, err
+	}
+	return &p, append(credits.Cast, credits.Crew...), nil
 }
 
 // getJSON fetches one TMDB URL into out, through the client's limiter and retries.
@@ -713,7 +764,7 @@ func (c *Client) getJSON(ctx context.Context, urlStr string, limit int64, out an
 
 // TVArt finds a show by name (and first-air year when known) and returns its poster path ("" when
 // TMDB has none) and creators; ErrNotFound when the search finds nothing.
-func (c *Client) TVArt(ctx context.Context, name, year string) (string, []string, error) {
+func (c *Client) TVArt(ctx context.Context, name, year string) (string, []Credit, error) {
 	u := fmt.Sprintf("%s/search/tv?api_key=%s&query=%s&page=1", baseURL, c.apiKey, url.QueryEscape(name))
 	if year != "" {
 		u += "&first_air_date_year=" + url.QueryEscape(year)
@@ -732,16 +783,17 @@ func (c *Client) TVArt(ctx context.Context, name, year string) (string, []string
 	}
 	var details struct {
 		CreatedBy []struct {
+			ID   int    `json:"id"`
 			Name string `json:"name"`
 		} `json:"created_by"`
 	}
 	if err := c.getJSON(ctx, fmt.Sprintf("%s/tv/%d?api_key=%s", baseURL, found.Results[0].ID, c.apiKey), 4<<20, &details); err != nil {
 		return "", nil, err
 	}
-	var creators []string
+	var creators []Credit
 	for _, p := range details.CreatedBy {
-		if p.Name != "" && !slices.Contains(creators, p.Name) {
-			creators = append(creators, p.Name)
+		if p.Name != "" && !slices.Contains(creators, Credit{ID: p.ID, Name: p.Name}) {
+			creators = append(creators, Credit{ID: p.ID, Name: p.Name})
 		}
 	}
 	return found.Results[0].PosterPath, creators, nil
