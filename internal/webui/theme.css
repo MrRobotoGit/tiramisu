@@ -791,3 +791,8 @@ input.danger, .input input.danger { color: var(--accent-ink); }
 .rs-banner .title { font-weight: 500; }
 .rs-banner .small { color: var(--ink2); }
 .rs-banner.gone { opacity: 0; }
+
+/* iOS Safari zooms the page into any focused field under 16px; touch screens get 16px fields. */
+@media (hover: none) and (pointer: coarse) {
+  input, select, textarea, .input input, .input select, .input.mono input, .input.lg input { font-size: 16px !important; }
+}

@@ -74,6 +74,7 @@
 .drawer .dh { display: flex; align-items: center; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--hair); min-height: 52px; }
 .drawer .dh .spacer { flex: 1; }
 .drawer .db { padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+.drawer .sw-grab, #drawer-scrim { display: none; }
 .drawer .top { display: flex; gap: 16px; align-items: flex-start; }
 .drawer .top .poster { width: 96px; flex: 0 0 96px; }
 .drawer .top .tx { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -211,6 +212,13 @@
   .add-albums, .searching #albums { grid-template-columns: minmax(0, 1fr); }
   .album .fm { display: none; }
   .drawer .dh, .drawer .db { padding-left: 16px; padding-right: 16px; }
+  /* On a phone the drawer is a sheet from the bottom, like the swarm's details. */
+  .drawer { inset: auto 0 0 0; width: auto; max-height: 88dvh; border-left: 0; border-radius: 14px 14px 0 0; transform: translateY(100%); overscroll-behavior: contain; z-index: 61; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .drawer.open { box-shadow: none; }
+  .drawer .sw-grab { display: block; flex: 0 0 4px; margin-top: 10px; }
+  .drawer .dh { display: none; }
+  .drawer .db { padding-top: 16px; }
+  #drawer-scrim:not([hidden]) { display: block; }
 }
 </style>
 </head>
@@ -297,7 +305,9 @@
   </div>
 </div>
 
+<div class="sw-scrim" id="drawer-scrim" hidden></div>
 <aside class="drawer" id="drawer" aria-label="Film" aria-hidden="true">
+  <div class="sw-grab" aria-hidden="true"></div>
   <div class="dh"><span class="label" id="drawer-kind">Film</span><span class="spacer"></span><button type="button" class="key" id="drawer-close" aria-label="Close">✕</button></div>
   <div class="db" id="drawer-body"></div>
 </aside>
@@ -497,10 +507,12 @@
   function closeDrawer() {
     if (!drawer.classList.contains('open')) return;
     drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true');
+    $('drawer-scrim').hidden = true;
     opening++; dropSearch();
     opener?.focus();
   }
   $('drawer-close').addEventListener('click', closeDrawer);
+  $('drawer-scrim').addEventListener('click', closeDrawer);
   const when = s => s > 0 ? new Date(s * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   const dur = s => s ? `${Math.floor(s / 3600)}h ${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}m` : '';
   const mb = b => Math.round(b / (1 << 20)) + ' MB';
@@ -550,6 +562,7 @@
     opener = from || null;
     $('drawer-kind').textContent = kind;
     drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false');
+    $('drawer-scrim').hidden = false;
     $('drawer-body').innerHTML = '<p class="note">Reading…</p>';
     $('drawer-close').focus({ focusVisible: false });
     return ++opening;
