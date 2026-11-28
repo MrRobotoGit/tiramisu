@@ -232,6 +232,7 @@
     <nav class="nav">
       <span class="label">Monitor</span>
       <a href="/dashboard" class="active"><span class="num">◉</span>Dashboard</a>
+      <a href="/library"><span class="num">◧</span>Library</a>
     </nav>
     <nav class="nav">
       <span class="label">Settings</span>
@@ -250,7 +251,6 @@
       <a href="/api-docs"><span class="num">{}</span>API</a>
     </nav>
     <div class="rail-foot">
-      <div class="row"><span class="lamp run" id="rail-lamp"></span><span class="small" style="font-weight:500" id="rail-state">Tentacle online</span></div>
       <span class="mono faint small" id="rail-version">—</span>
       <a class="row" id="rail-update" hidden href="https://github.com/MrRobotoGit/tiramisu/releases/latest" target="_blank" rel="noopener"><span class="chip-tag">Update</span><span class="txt small"></span></a>
       <hr>
@@ -872,8 +872,6 @@ async function load() {
 
     ['tentacle', 'fuse', 'vpn', 'natpmp'].forEach(k => svc(k, h[k]));
     mediaServers(h.media_servers);
-    setLamp($('rail-lamp'), h.tentacle && h.tentacle.ok ? 'run' : 'err pulse');
-    $('rail-state').textContent = h.tentacle && h.tentacle.ok ? 'Tentacle online' : 'Tentacle unreachable';
 
     drawChart(lastHistory);
     drawShieldTimeline(lastShield, lastHistory);

@@ -22,6 +22,17 @@ type Handler struct {
 
 func NewHandler(m *Manager) *Handler { return &Handler{mgr: m} }
 
+// Mount registers the Library API routes on mux.
+func (h *Handler) Mount(mux *http.ServeMux) {
+	mux.HandleFunc("/api/library/add", h.Add)
+	mux.HandleFunc("/api/library/remove", h.Remove)
+	mux.HandleFunc("/api/library/list", h.List)
+	mux.HandleFunc("/api/library/inspect", h.Inspect)
+	mux.HandleFunc("/api/library/diagnostics", h.Diagnostics)
+	mux.HandleFunc("/api/library/orphans", h.Orphans)
+	mux.HandleFunc("/api/library/release", h.Release)
+}
+
 func (h *Handler) Add(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "POST only")

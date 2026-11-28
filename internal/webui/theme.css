@@ -234,8 +234,6 @@ button, input, select { font: inherit; color: inherit; }
 .lamp.friend { background: var(--friend); }
 .lamp.friend::after { border-color: var(--friend); }
 /* Engine health in the rail: green when online. Green also marks a completed step (restart, sign-in). */
-#rail-lamp.run { background: var(--ok); }
-#rail-lamp.run::after { border-color: var(--ok); }
 .lamp.run::after {
   content: "";
   position: absolute;

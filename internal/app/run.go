@@ -36,6 +36,7 @@ import (
 	"tiramisu/internal/friends"
 	"tiramisu/internal/geoip"
 	"tiramisu/internal/library"
+	"tiramisu/internal/libraryview"
 	"tiramisu/internal/lockmgr"
 	"tiramisu/internal/mcp"
 	"tiramisu/internal/monitor/clients"
@@ -873,21 +874,15 @@ func Run(version string) {
 		if globalTorrentRemover != nil {
 			globalTorrentRemover.SetRelease(libMgr.ReleaseIfUnused)
 		}
-		libHandler := library.NewHandler(libMgr)
-		http.HandleFunc("/api/library/add", libHandler.Add)
-		http.HandleFunc("/api/library/remove", libHandler.Remove)
-		http.HandleFunc("/api/library/list", libHandler.List)
-		http.HandleFunc("/api/library/inspect", libHandler.Inspect)
-		http.HandleFunc("/api/library/diagnostics", libHandler.Diagnostics)
-		http.HandleFunc("/api/library/orphans", libHandler.Orphans)
-		http.HandleFunc("/api/library/release", libHandler.Release)
+		library.NewHandler(libMgr).Mount(http.DefaultServeMux)
+		lv := libraryview.Register(http.DefaultServeMux, libraryview.Deps{LocalChange: libMgr.LocalChange, Library: libMgr, DB: stateDB, Logf: logger.Printf, MediaServer: func() (string, string) { return gc().MediaServerType, gc().Plex.URL }, TMDBKey: func() string { return gc().TMDBAPIKey }, PosterDir: filepath.Join(GetStateDir(), "posters"), Remove: libMgr.Remove, TV: func() any { return sched.Job("tv") }, TVHeld: func() string { return sched.Held("tv") }, BlacklistHash: func(h string) error { return globalTorrentRemover.BlacklistHash(h) }})
 		mcp.Register(http.DefaultServeMux, mcp.Deps{
-			Library:  libMgr,
-			Config:   gc,
-			StateDir: GetStateDir,
-			Version:  AppVersion,
-			Logger:   logger,
-
+			Library:       libMgr,
+			Config:        gc,
+			StateDir:      GetStateDir,
+			Version:       AppVersion,
+			Logger:        logger,
+			Series:        lv,
 			InternalToken: authSvc.InternalToken(),
 			SignInOn:      authSvc.Enabled,
 		})

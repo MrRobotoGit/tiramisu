@@ -525,3 +525,19 @@ func (jt *JobTracker) Snapshot() JobState {
 	defer jt.mu.Unlock()
 	return jt.state
 }
+
+// Job returns the syncer registered under name, nil when there is none.
+func (s *Scheduler) Job(name string) Syncer {
+	if s == nil {
+		return nil
+	}
+	return s.jobs[name]
+}
+
+// Held names the library master holding job name, "" when it may run.
+func (s *Scheduler) Held(name string) string {
+	if s == nil {
+		return ""
+	}
+	return s.heldBy(name)
+}

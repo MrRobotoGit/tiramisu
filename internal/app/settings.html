@@ -364,6 +364,7 @@
             <nav class="nav">
                 <span class="label">Monitor</span>
                 <a href="/dashboard"><span class="num">◉</span>Dashboard</a>
+                <a href="/library"><span class="num">◧</span>Library</a>
             </nav>
             <nav class="nav" id="settings-nav">
                 <span class="label">Settings</span>
@@ -382,7 +383,6 @@
                 <a href="/api-docs"><span class="num">{}</span>API</a>
             </nav>
             <div class="rail-foot">
-                <div class="row"><span class="lamp run" id="rail-lamp"></span><span class="small" style="font-weight:500" id="rail-state">Tentacle online</span></div>
                 <span class="mono faint small" id="rail-version">—</span>
                 <a class="row" id="rail-update" hidden href="https://github.com/MrRobotoGit/tiramisu/releases/latest" target="_blank" rel="noopener"><span class="chip-tag">Update</span><span class="txt small"></span></a>
                 <hr>
@@ -2957,9 +2957,6 @@
                     row.lastChild.textContent = `${m.product || 'Media server'} · ${m.ok ? (m.latency_ms ? m.latency_ms + ' ms' : (m.message || 'ok')) : (m.message || 'down')}`;
                     box.appendChild(row);
                 });
-                const lamp = document.getElementById('rail-lamp');
-                lamp.className = 'lamp ' + (h.tentacle && h.tentacle.ok ? 'run' : 'err');
-                document.getElementById('rail-state').textContent = h.tentacle && h.tentacle.ok ? 'Tentacle online' : 'Tentacle unreachable';
             } catch (_) { }
         }
         loadLive();

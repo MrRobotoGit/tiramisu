@@ -48,6 +48,7 @@ var MCPTools = []string{
 	"resolve_title", "search_releases", "get_job", "cancel_job", "add_release",
 	"resolve_album", "search_album", "add_album", "inspect_torrent", "add_audio",
 	"list_library", "list_gaps", "remove_entries", "check_consistency",
+	"find_missing_episodes", "replace_show_releases", "remove_show",
 }
 
 // Groups is the stable public API. UI-only routes stay out on purpose.
@@ -207,6 +208,133 @@ var Groups = []Group{
 			OK:       200,
 			Errors: []Status{{400, "bad request, hash and magnet disagree, torrent_file of another release"}, {405, "not POST"},
 				{408, "request cancelled"}, {502, "engine refused the torrent"}, {504, "no metadata in time"}},
+		},
+	}},
+	{ID: "search", Name: "Search and add", Desc: `Find a title, search its releases the way the sync does and add the one you choose: the same steps as the MCP tools of the same name, over REST. Searches and adds run as jobs (shared with /mcp): start one, then poll GET /api/library/jobs/{id}. A job is kept 30 minutes after it ends; at most 20 run at once. Errors are {"error":"…"}.`, Endpoints: []Endpoint{
+		{
+			Method: "POST", Path: "/api/library/resolve-title", Summary: "Find a film or a show on TMDB",
+			Desc:     "Up to 5 matches with the IMDb id the search needs, the TMDB id (shows) and the poster path (an image.tmdb.org path). MCP: resolve_title.",
+			ParamsIn: "body",
+			Params: []Param{
+				{"query", "string", true, "Title to look up"},
+				{"type", "string", true, "movie or tv"},
+				{"year", "int", false, "Release or first-air year, narrows the match"},
+			},
+			Example:  "curl -X POST -H 'Authorization: Bearer tmr_…' -H 'Content-Type: application/json' \\\n  -d '{\"query\":\"Dune\",\"type\":\"movie\",\"year\":1984}' {{ORIGIN}}/api/library/resolve-title",
+			Response: "{\n  \"results\": [\n    {\"title\": \"Dune\", \"year\": 1984, \"imdb\": \"tt0087182\", \"tmdb_id\": 841, \"poster\": \"/b1b3x9ab.jpg\"}\n  ]\n}",
+			OK:       200,
+			Errors:   []Status{{400, "missing query, type not movie or tv"}, {502, "TMDB unreachable"}},
+		},
+		{
+			Method: "POST", Path: "/api/library/search", Summary: "Search the releases of a film or a show",
+			Desc: "Starts a job that searches Prowlarr and Torrentio with the deployment's Release Selection profile, the same gates and score as the sync. " +
+				"The job's search holds the candidates, best score first; complete=false means an indexer failed or timed out. MCP: search_releases.",
+			ParamsIn: "body",
+			Params: []Param{
+				{"type", "string", true, "movie or tv"},
+				{"imdb", "string", true, "IMDb id from resolve-title"},
+				{"title", "string", false, "movie: required, from resolve-title; it names the file"},
+				{"year", "int", false, "movie: required, from resolve-title"},
+				{"tmdb_id", "int", false, "tv: required"},
+				{"seasons", "int[]", false, "tv: seasons to search; default the last two"},
+				{"overrides", "object", false, "Partial {movies, tv, language} profile for this search only"},
+			},
+			Example:  "curl -X POST -H 'Authorization: Bearer tmr_…' -H 'Content-Type: application/json' \\\n  -d '{\"type\":\"movie\",\"imdb\":\"tt0087182\",\"title\":\"Dune\",\"year\":1984}' {{ORIGIN}}/api/library/search",
+			Response: "{\"job_id\": \"3d1adec27a9bed24\"}",
+			OK:       202,
+			Errors:   []Status{{400, "a required field is missing"}, {503, "20 jobs already running"}},
+		},
+		{
+			Method: "GET", Path: "/api/library/jobs/{id}", Summary: "Read a search or an add",
+			Desc: "status is running, done or failed. A search fills search (films and shows) or album; an add fills add or album_added. " +
+				"wait holds the answer up to that many seconds (max 25) while the job runs. MCP: get_job.",
+			ParamsIn: "query",
+			Params:   []Param{{"wait", "int", false, "Seconds to wait for the job to end, max 25"}},
+			Example:  "curl -H 'Authorization: Bearer tmr_…' '{{ORIGIN}}/api/library/jobs/3d1adec27a9bed24?wait=20'",
+			Response: "{\n  \"job_id\": \"3d1adec27a9bed24\",\n  \"kind\": \"search\",\n  \"status\": \"done\",\n  \"search\": {\n    \"type\": \"movie\",\n    \"complete\": true,\n    \"had_raw\": true,\n    \"candidates\": [\n      {\"hash\": \"5c6d…\", \"name\": \"Dune.1984.2160p.UHD.BluRay.REMUX.DV.HDR\", \"size_gb\": 78.3, \"seeders\": 41, \"is_4k\": true, \"score\": 1660}\n    ]\n  }\n}",
+			OK:       200,
+			Errors:   []Status{{404, "unknown job: it expired or tiramisu restarted"}},
+		},
+		{
+			Method: "POST", Path: "/api/library/jobs/{id}/cancel", Summary: "Stop a running search",
+			Desc:     "Frees the job's slot. Adds cannot be cancelled. MCP: cancel_job.",
+			Example:  "curl -X POST -H 'Authorization: Bearer tmr_…' {{ORIGIN}}/api/library/jobs/3d1adec27a9bed24/cancel",
+			Response: "{\"job_id\": \"3d1adec27a9bed24\", \"cancelled\": true}",
+			OK:       200,
+			Errors:   []Status{{404, "unknown job"}, {409, "the job already ended, or it is an add"}},
+		},
+		{
+			Method: "POST", Path: "/api/library/add-release", Summary: "Add the release chosen from a search",
+			Desc: "Files the candidate as the sync would: title, year, quality tags and score come from the search; a TV release is checked against the show's names. " +
+				"Starts a job; its add holds the files written. Refused on a node whose library comes from a friend. MCP: add_release (its explicit mode, for a release named outside a search, works here too).",
+			ParamsIn: "body",
+			Params: []Param{
+				{"job_id", "string", true, "The search the release came from"},
+				{"hash", "string", true, "The chosen candidate's hash"},
+				{"season", "int", false, "tv: overrides the candidate's season"},
+				{"episode", "int", false, "tv: overrides the candidate's episode"},
+			},
+			Example:  "curl -X POST -H 'Authorization: Bearer tmr_…' -H 'Content-Type: application/json' \\\n  -d '{\"job_id\":\"3d1adec27a9bed24\",\"hash\":\"5c6d…\"}' {{ORIGIN}}/api/library/add-release",
+			Response: "{\"job_id\": \"9f20c4be11d07a35\"}",
+			OK:       202,
+			Errors:   []Status{{400, "the search is still running or failed, the hash is not one of its candidates"}, {409, "the library comes from a friend"}, {503, "20 jobs already running"}},
+		},
+		{
+			Method: "POST", Path: "/api/library/resolve-album", Summary: "Find an album on MusicBrainz",
+			Desc: "With query, a free-text search (studio albums and soundtracks, up to 40): the discography of the artist it names first (studio albums, EPs and soundtracks, newest first), then the albums whose title or artist holds every word; with artist alone, the discography (album types from Music discovery); with artist and album, that album. " +
+				"present=true means it is already in the library. MCP: resolve_album.",
+			ParamsIn: "body",
+			Params: []Param{
+				{"query", "string", false, "Free text; or artist"},
+				{"artist", "string", false, "Required without query"},
+				{"album", "string", false, "Omit to list the discography"},
+			},
+			Example:  "curl -X POST -H 'Authorization: Bearer tmr_…' -H 'Content-Type: application/json' \\\n  -d '{\"query\":\"dune part two\"}' {{ORIGIN}}/api/library/resolve-album",
+			Response: "{\n  \"albums\": [\n    {\"rg_id\": \"8a5d…\", \"title\": \"Dune: Part Two (Original Motion Picture Soundtrack)\", \"artist\": \"Hans Zimmer\", \"year\": 2024, \"type\": \"Soundtrack\", \"present\": false}\n  ]\n}",
+			OK:       200,
+			Errors:   []Status{{400, "neither query nor artist"}, {502, "MusicBrainz unreachable"}},
+		},
+		{
+			Method: "POST", Path: "/api/library/search-album", Summary: "Search the releases of an album",
+			Desc: "Starts a job with the music sync's own search: Prowlarr, lossless only (FLAC), seeder floor and size cap from Music discovery. " +
+				"The job's album holds the candidates; a warning means rg_id may name another album, and an rg_id MusicBrainz does not know fails the job. MCP: search_album.",
+			ParamsIn: "body",
+			Params: []Param{
+				{"artist", "string", true, "From resolve-album"},
+				{"album", "string", true, "From resolve-album"},
+				{"rg_id", "string", true, "MusicBrainz release group, from resolve-album"},
+			},
+			Example:  "curl -X POST -H 'Authorization: Bearer tmr_…' -H 'Content-Type: application/json' \\\n  -d '{\"artist\":\"Hans Zimmer\",\"album\":\"Dune: Part Two\",\"rg_id\":\"8a5d…\"}' {{ORIGIN}}/api/library/search-album",
+			Response: "{\"job_id\": \"71c0e5d2a4b9f318\"}",
+			OK:       202,
+			Errors:   []Status{{400, "a required field is missing"}, {503, "20 jobs already running"}},
+		},
+		{
+			Method: "POST", Path: "/api/library/add-album", Summary: "Add the album release chosen from a search",
+			Desc:     "Files it as the music sync would: MusicBrainz track ids, library naming, cue images split per track. Starts a job; its album_added lists the files. MCP: add_album.",
+			ParamsIn: "body",
+			Params: []Param{
+				{"job_id", "string", true, "The search-album job"},
+				{"hash", "string", true, "The chosen candidate"},
+			},
+			Example:  "curl -X POST -H 'Authorization: Bearer tmr_…' -H 'Content-Type: application/json' \\\n  -d '{\"job_id\":\"71c0e5d2a4b9f318\",\"hash\":\"e1f2…\"}' {{ORIGIN}}/api/library/add-album",
+			Response: "{\"job_id\": \"0b7d93e1c2a4f566\"}",
+			OK:       202,
+			Errors:   []Status{{400, "the search is still running or failed, the hash is not one of its candidates"}, {503, "20 jobs already running"}},
+		},
+		{
+			Method: "POST", Path: "/api/library/series/{action}", Summary: "Find missing episodes, replace or remove a show",
+			Desc: "action is find, replace or remove; key is the show's folder under tv/ (as list prints it in fuse_path). " +
+				"find searches now, with the TV sync's own rules, only the seasons with episodes missing between those on disk. " +
+				"replace blacklists the show's releases by hash (the show stays wanted) and searches every season again; an episode is swapped only when a new release lands. " +
+				"remove removes every episode and blacklists the releases and the show. started=false: the search waits for the TV sync in progress. " +
+				"replace and remove are refused on a node whose library comes from a friend. MCP: find_missing_episodes, replace_show_releases, remove_show.",
+			ParamsIn: "body",
+			Params:   []Param{{"key", "string", true, "The show's folder, e.g. Tires (2024)"}},
+			Example:  "curl -X POST -H 'Authorization: Bearer tmr_…' -H 'Content-Type: application/json' \\\n  -d '{\"key\":\"Tires (2024)\"}' {{ORIGIN}}/api/library/series/find",
+			Response: "{\"name\": \"Tires\", \"seasons\": [2], \"started\": true}",
+			OK:       200,
+			Errors:   []Status{{400, "no key"}, {404, "no such show, or an action other than find, replace, remove"}, {409, "nothing missing, the TV sync is unavailable or held by a friend, the library comes from a friend"}},
 		},
 	}},
 	{ID: "scheduler", Name: "Scheduler", Desc: "Run the sync jobs on demand and read their state. Error bodies are plain text.", Endpoints: []Endpoint{

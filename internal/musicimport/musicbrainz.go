@@ -48,9 +48,15 @@ type MusicBrainz struct {
 	rate    time.Duration
 	http    *http.Client
 
-	mu   sync.Mutex
-	next time.Time
+	mu     sync.Mutex
+	next   time.Time
+	shared bool
 }
+
+var (
+	sharedMu   sync.Mutex
+	sharedNext time.Time
+)
 
 func NewMusicBrainz() *MusicBrainz {
 	return &MusicBrainz{
@@ -58,6 +64,7 @@ func NewMusicBrainz() *MusicBrainz {
 		userAg:  "tiramisu-musicimport/1.0 (https://github.com/MrRobotoGit/tiramisu)",
 		rate:    1100 * time.Millisecond,
 		http:    &http.Client{Timeout: 30 * time.Second},
+		shared:  true,
 	}
 }
 
@@ -316,43 +323,83 @@ func typeClause(types []string) string {
 func (m *MusicBrainz) searchReleaseGroups(ctx context.Context, query string) ([]ArtistReleaseGroup, error) {
 	var out []ArtistReleaseGroup
 	for {
-		var page struct {
-			Count  int `json:"count"`
-			Groups []struct {
-				ID             string   `json:"id"`
-				Title          string   `json:"title"`
-				PrimaryType    string   `json:"primary-type"`
-				SecondaryTypes []string `json:"secondary-types"`
-				FirstRelease   string   `json:"first-release-date"`
-				Credit         []struct {
-					Name       string `json:"name"`
-					JoinPhrase string `json:"joinphrase"`
-					Artist     struct {
-						ID string `json:"id"`
-					} `json:"artist"`
-				} `json:"artist-credit"`
-			} `json:"release-groups"`
-		}
-		values := url.Values{"query": {query}, "limit": {"100"}, "offset": {fmt.Sprint(len(out))}}
-		if err := m.get(ctx, "/release-group", values, &page); err != nil {
+		groups, count, err := m.releaseGroupPage(ctx, query, 100, len(out))
+		if err != nil {
 			return nil, err
 		}
-		for _, g := range page.Groups {
-			var credit strings.Builder
-			group := ArtistReleaseGroup{ID: g.ID, Title: g.Title, PrimaryType: g.PrimaryType, SecondaryTypes: g.SecondaryTypes, FirstReleaseDate: g.FirstRelease}
-			for _, c := range g.Credit {
-				credit.WriteString(c.Name + c.JoinPhrase)
-				if c.Artist.ID != "" {
-					group.ArtistMBIDs = append(group.ArtistMBIDs, c.Artist.ID)
-				}
-			}
-			group.Artist = strings.TrimSpace(credit.String())
-			out = append(out, group)
-		}
-		if len(page.Groups) == 0 || len(out) >= page.Count {
+		out = append(out, groups...)
+		if len(groups) == 0 || len(out) >= count {
 			return out, nil
 		}
 	}
+}
+
+// SearchAlbums is a free-text album search on the title or the artist, best matches first: one
+// page, for a search box.
+func (m *MusicBrainz) SearchAlbums(ctx context.Context, text string, limit int) ([]ArtistReleaseGroup, error) {
+	// Lower case: MusicBrainz matches case-insensitively, and AND/OR/NOT typed in capitals
+	// would otherwise be read as operators.
+	words := strings.Fields(strings.ToLower(text))
+	for i, w := range words {
+		words[i] = luceneEscape(w)
+	}
+	if len(words) == 0 {
+		return nil, nil
+	}
+	// Every word must match, in the title or in the artist: "dune part two" is not "America Part Two".
+	q := strings.Join(words, " AND ")
+	groups, _, err := m.releaseGroupPage(ctx, fmt.Sprintf("(releasegroup:(%s) OR artist:(%s)) AND primarytype:album", q, q), limit, 0)
+	return groups, err
+}
+
+// luceneEscape neutralises the query syntax of MusicBrainz's search in user text.
+func luceneEscape(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if strings.ContainsRune(`+-&|!(){}[]^"~*?:\/`, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func (m *MusicBrainz) releaseGroupPage(ctx context.Context, query string, limit, offset int) ([]ArtistReleaseGroup, int, error) {
+	var page struct {
+		Count  int `json:"count"`
+		Groups []struct {
+			ID             string   `json:"id"`
+			Title          string   `json:"title"`
+			PrimaryType    string   `json:"primary-type"`
+			SecondaryTypes []string `json:"secondary-types"`
+			FirstRelease   string   `json:"first-release-date"`
+			Credit         []struct {
+				Name       string `json:"name"`
+				JoinPhrase string `json:"joinphrase"`
+				Artist     struct {
+					ID string `json:"id"`
+				} `json:"artist"`
+			} `json:"artist-credit"`
+		} `json:"release-groups"`
+	}
+	values := url.Values{"query": {query}, "limit": {fmt.Sprint(limit)}, "offset": {fmt.Sprint(offset)}}
+	if err := m.get(ctx, "/release-group", values, &page); err != nil {
+		return nil, 0, err
+	}
+	out := make([]ArtistReleaseGroup, 0, len(page.Groups))
+	for _, g := range page.Groups {
+		var credit strings.Builder
+		group := ArtistReleaseGroup{ID: g.ID, Title: g.Title, PrimaryType: g.PrimaryType, SecondaryTypes: g.SecondaryTypes, FirstReleaseDate: g.FirstRelease}
+		for _, c := range g.Credit {
+			credit.WriteString(c.Name + c.JoinPhrase)
+			if c.Artist.ID != "" {
+				group.ArtistMBIDs = append(group.ArtistMBIDs, c.Artist.ID)
+			}
+		}
+		group.Artist = strings.TrimSpace(credit.String())
+		out = append(out, group)
+	}
+	return out, page.Count, nil
 }
 
 // ReleaseGroupByID reads one release group's title and credit: the check that an id
@@ -455,6 +502,50 @@ func (m *MusicBrainz) SearchArtist(ctx context.Context, name string) (string, bo
 	return best, best != "", nil
 }
 
+// ArtistAlbumsPage is one page of an artist's release groups of the given primary types: enough
+// for a search box, where ArtistAlbums would page through hundreds of a prolific artist.
+func (m *MusicBrainz) ArtistAlbumsPage(ctx context.Context, artistMBID string, types []string, limit int) ([]ArtistReleaseGroup, error) {
+	if strings.TrimSpace(artistMBID) == "" {
+		return nil, nil
+	}
+	// The artist's own records only: no live, compilation, remix or other secondary type, except
+	// soundtracks. Without it a prolific artist's page fills with bootlegs and reissues.
+	kinds := strings.TrimPrefix(typeClause(types), " AND ")
+	if kinds == "" {
+		kinds = "primarytype:*"
+	}
+	q := fmt.Sprintf("arid:%s AND ((%s AND NOT secondarytype:*) OR secondarytype:soundtrack)", artistMBID, kinds)
+	groups, _, err := m.releaseGroupPage(ctx, q, limit, 0)
+	return groups, err
+}
+
+// ArtistNamed finds the artist whose name is exactly name (case aside): a search box's words
+// are an artist only when they are its whole name, "radiohead" yes, "radiohead covers" no.
+func (m *MusicBrainz) ArtistNamed(ctx context.Context, name string) (string, bool, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", false, nil
+	}
+	var result struct {
+		Artists []struct {
+			ID    string `json:"id"`
+			Name  string `json:"name"`
+			Score int    `json:"score"`
+		} `json:"artists"`
+	}
+	query := fmt.Sprintf(`artist:"%s"`, strings.ReplaceAll(name, `"`, " "))
+	if err := m.get(ctx, "/artist", url.Values{"query": {query}, "limit": {"5"}}, &result); err != nil {
+		return "", false, err
+	}
+	// The best-scored exact name: MusicBrainz ranks the well-known homonym first.
+	for _, a := range result.Artists {
+		if a.ID != "" && strings.EqualFold(strings.TrimSpace(a.Name), name) {
+			return a.ID, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 // musicBrainzRetries is how many times a throttled or unavailable answer is tried
 // again. MusicBrainz returns 503 under load and 429 when the rate is exceeded, both
 // transient: without a retry a whole album is dropped for a reason that has nothing
@@ -520,14 +611,20 @@ func (m *MusicBrainz) getOnce(ctx context.Context, path string, query url.Values
 
 // wait spaces requests at the configured rate, the way the API terms require.
 func (m *MusicBrainz) wait(ctx context.Context) error {
-	m.mu.Lock()
+	// Clients made by NewMusicBrainz share one pace: the music sync, MCP and the Library
+	// page each hold one, and the limit is per IP, not per client.
+	mu, next := &m.mu, &m.next
+	if m.shared {
+		mu, next = &sharedMu, &sharedNext
+	}
+	mu.Lock()
 	now := time.Now()
-	slot := m.next
+	slot := *next
 	if slot.Before(now) {
 		slot = now
 	}
-	m.next = slot.Add(m.rate)
-	m.mu.Unlock()
+	*next = slot.Add(m.rate)
+	mu.Unlock()
 
 	delay := time.Until(slot)
 	if delay <= 0 {

@@ -61,7 +61,7 @@ func (j *Jobs) Start(kind string, fn func(ctx context.Context) (any, error)) (*J
 	}
 	if len(j.jobs) >= j.max {
 		j.mu.Unlock()
-		return nil, fmt.Errorf("too many running jobs (%d): wait for one to finish", j.max)
+		return nil, fmt.Errorf("%w (%d): wait for one to finish", ErrTooManyJobs, j.max)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), j.timeout)
 	job := &Job{ID: newID(), Kind: kind, status: StatusRunning, done: make(chan struct{}), cancel: cancel}
@@ -110,6 +110,9 @@ func run(ctx context.Context, logger *log.Logger, kind, id string, fn func(ctx c
 }
 
 // ErrNotCancellable refuses to interrupt a job that writes to the library halfway.
+// ErrTooManyJobs: the running-job cap is reached.
+var ErrTooManyJobs = errors.New("too many running jobs")
+
 var ErrNotCancellable = errors.New("only searches and inspects can be cancelled: an add is left to finish")
 
 // cancellable are the kinds that leave nothing behind when stopped midway; an

@@ -103,3 +103,18 @@ func (d *DB) MetadataFailuresFor(hashes []string) (map[string]FailureStat, error
 	}
 	return stats, rows.Err()
 }
+
+// MetadataFailure is one row of metadata_failures (Unix seconds).
+type MetadataFailure struct {
+	Hash        string
+	Count       int
+	First, Last int64
+}
+
+// MetadataFailures lists every failure counter, on the read pool.
+func (d *DB) MetadataFailures() ([]MetadataFailure, error) {
+	return scanAll(d.reader(), `SELECT hash, fail_count, first_fail, last_fail FROM metadata_failures`, func(r *sql.Rows) (MetadataFailure, error) {
+		var f MetadataFailure
+		return f, r.Scan(&f.Hash, &f.Count, &f.First, &f.Last)
+	})
+}

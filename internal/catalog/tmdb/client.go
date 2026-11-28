@@ -3,9 +3,12 @@ package tmdb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -47,6 +50,7 @@ type Movie struct {
 	OriginalTitle string `json:"original_title"`
 	ReleaseDate   string `json:"release_date"`
 	Language      string `json:"original_language"`
+	PosterPath    string `json:"poster_path"`
 }
 
 // DiscoverResponse is the paginated TMDB response.
@@ -503,6 +507,7 @@ type TVShow struct {
 	FirstAirDate string `json:"first_air_date"`
 	Language     string `json:"original_language"`
 	GenreIDs     []int  `json:"genre_ids"`
+	PosterPath   string `json:"poster_path"`
 }
 
 // TVDetail is the full TV show details response from TMDB.
@@ -513,9 +518,13 @@ type TVDetail struct {
 	FirstAirDate     string       `json:"first_air_date"`
 	LastAirDate      string       `json:"last_air_date"`
 	NextEpisodeToAir *NextEpisode `json:"next_episode_to_air"`
-	NumberOfSeasons  int          `json:"number_of_seasons"`
-	Seasons          []Season     `json:"seasons"`
-	WatchProviders   interface{}  `json:"watch/providers"`
+	EpisodeRunTime   []int        `json:"episode_run_time"`
+	LastEpisodeToAir *struct {
+		Runtime int `json:"runtime"`
+	} `json:"last_episode_to_air"`
+	NumberOfSeasons int         `json:"number_of_seasons"`
+	Seasons         []Season    `json:"seasons"`
+	WatchProviders  interface{} `json:"watch/providers"`
 }
 
 // NextEpisode is TMDB's next_episode_to_air: the first episode of the show that
@@ -561,8 +570,9 @@ func (c *Client) TVLocalizedNames(ctx context.Context, tmdbID int, languages []s
 
 // Season represents a TV season.
 type Season struct {
-	SeasonNumber int `json:"season_number"`
-	EpisodeCount int `json:"episode_count"`
+	SeasonNumber int    `json:"season_number"`
+	EpisodeCount int    `json:"episode_count"`
+	AirDate      string `json:"air_date"`
 }
 
 // HasPremiumProvider checks if a movie/show is available on premium streaming in Italy.
@@ -603,4 +613,156 @@ func HasPremiumProvider(providers interface{}) bool {
 	}
 
 	return false
+}
+
+// ErrNotFound: TMDB has no movie for that IMDb id.
+var ErrNotFound = errors.New("not on TMDB")
+
+// FindMovie returns the TMDB id and poster path ("/abc.jpg", "" when it has none) of the movie
+// with this IMDb id; ErrNotFound when TMDB does not know it.
+func (c *Client) FindMovie(ctx context.Context, imdbID string) (int, string, error) {
+	if err := c.limiter.Wait(ctx); err != nil {
+		return 0, "", err
+	}
+	urlStr := fmt.Sprintf("%s/find/%s?api_key=%s&external_source=imdb_id",
+		baseURL, url.PathEscape(imdbID), c.apiKey)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, urlStr, nil)
+	if err != nil {
+		return 0, "", err
+	}
+	resp, err := catalog.Do(ctx, c.http, req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, "", fmt.Errorf("TMDB answered %d", resp.StatusCode)
+	}
+	var result struct {
+		MovieResults []struct {
+			ID         int    `json:"id"`
+			PosterPath string `json:"poster_path"`
+		} `json:"movie_results"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result); err != nil {
+		return 0, "", err
+	}
+	if len(result.MovieResults) == 0 {
+		return 0, "", ErrNotFound
+	}
+	return result.MovieResults[0].ID, result.MovieResults[0].PosterPath, nil
+}
+
+// MovieDirectors returns the directors credited on a movie, in TMDB's order.
+func (c *Client) MovieDirectors(ctx context.Context, tmdbID int) ([]string, error) {
+	if err := c.limiter.Wait(ctx); err != nil {
+		return nil, err
+	}
+	urlStr := fmt.Sprintf("%s/movie/%d/credits?api_key=%s", baseURL, tmdbID, c.apiKey)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, urlStr, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := catalog.Do(ctx, c.http, req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("TMDB answered %d", resp.StatusCode)
+	}
+	var result struct {
+		Crew []struct {
+			Name string `json:"name"`
+			Job  string `json:"job"`
+		} `json:"crew"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&result); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, m := range result.Crew {
+		if m.Job == "Director" && !slices.Contains(out, m.Name) {
+			out = append(out, m.Name)
+		}
+	}
+	return out, nil
+}
+
+// getJSON fetches one TMDB URL into out, through the client's limiter and retries.
+func (c *Client) getJSON(ctx context.Context, urlStr string, limit int64, out any) error {
+	if err := c.limiter.Wait(ctx); err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, urlStr, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := catalog.Do(ctx, c.http, req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("TMDB answered %d", resp.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, limit)).Decode(out)
+}
+
+// TVArt finds a show by name (and first-air year when known) and returns its poster path ("" when
+// TMDB has none) and creators; ErrNotFound when the search finds nothing.
+func (c *Client) TVArt(ctx context.Context, name, year string) (string, []string, error) {
+	u := fmt.Sprintf("%s/search/tv?api_key=%s&query=%s&page=1", baseURL, c.apiKey, url.QueryEscape(name))
+	if year != "" {
+		u += "&first_air_date_year=" + url.QueryEscape(year)
+	}
+	var found struct {
+		Results []struct {
+			ID         int    `json:"id"`
+			PosterPath string `json:"poster_path"`
+		} `json:"results"`
+	}
+	if err := c.getJSON(ctx, u, 1<<20, &found); err != nil {
+		return "", nil, err
+	}
+	if len(found.Results) == 0 {
+		return "", nil, ErrNotFound
+	}
+	var details struct {
+		CreatedBy []struct {
+			Name string `json:"name"`
+		} `json:"created_by"`
+	}
+	if err := c.getJSON(ctx, fmt.Sprintf("%s/tv/%d?api_key=%s", baseURL, found.Results[0].ID, c.apiKey), 4<<20, &details); err != nil {
+		return "", nil, err
+	}
+	var creators []string
+	for _, p := range details.CreatedBy {
+		if p.Name != "" && !slices.Contains(creators, p.Name) {
+			creators = append(creators, p.Name)
+		}
+	}
+	return found.Results[0].PosterPath, creators, nil
+}
+
+// RuntimeMinutes is the show's shortest known episode length, 0 when TMDB gives none: the last
+// aired episode's runtime and every listed episode_run_time (often empty). The shortest, so a
+// long finale does not raise the bar for the regular episodes.
+func (d *TVDetail) RuntimeMinutes() int {
+	if d == nil {
+		return 0
+	}
+	m := 0
+	take := func(r int) {
+		if r > 0 && (m == 0 || r < m) {
+			m = r
+		}
+	}
+	if d.LastEpisodeToAir != nil {
+		take(d.LastEpisodeToAir.Runtime)
+	}
+	for _, r := range d.EpisodeRunTime {
+		take(r)
+	}
+	return m
 }

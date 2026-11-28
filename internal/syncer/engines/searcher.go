@@ -77,6 +77,8 @@ type SearchResult struct {
 	Candidates   []Candidate          `json:"candidates"`
 	Complete     bool                 `json:"complete"`
 	HadRaw       bool                 `json:"had_raw"`
+	Raw          int                  `json:"raw,omitempty"`    // movies: releases found before the gates
+	RawBy        map[string]int       `json:"raw_by,omitempty"` // movies: what each source returned
 	Seasons      map[int]SeasonStatus `json:"seasons,omitempty"`
 	ShowName     string               `json:"show_name,omitempty"`
 	FirstAirDate string               `json:"first_air_date,omitempty"`
@@ -194,7 +196,7 @@ func (s *MovieSearcher) Search(ctx context.Context, imdb, title string, year int
 	if err != nil {
 		return SearchResult{}, err
 	}
-	out := SearchResult{Complete: search.Complete, HadRaw: search.HadRaw, Candidates: []Candidate{}}
+	out := SearchResult{Complete: search.Complete, HadRaw: search.HadRaw, Raw: search.Raw, RawBy: search.RawBy, Candidates: []Candidate{}}
 	for _, m := range streams {
 		out.Candidates = append(out.Candidates, Candidate{
 			Hash: m.Hash, Name: firstLine(m.Title), ReleaseTitle: m.Title, DownloadURL: m.DownloadURL,

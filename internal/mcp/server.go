@@ -3,6 +3,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"time"
@@ -48,6 +49,9 @@ type Backend interface {
 	AlbumByID(ctx context.Context, rgID string) (musicimport.ReleaseGroup, bool, error)
 	CommittedMusic(ctx context.Context) (musicimport.CommittedSet, error)
 	SearchAlbum(ctx context.Context, artist, album string) ([]musicimport.Candidate, error)
+	// SearchAlbums is a free-text album search on title or artist; warning says what is missing
+	// from an answer that is still worth showing.
+	SearchAlbums(ctx context.Context, text string) ([]musicimport.ArtistReleaseGroup, string, error)
 	AddAlbum(ctx context.Context, artist, album, rgID string, c musicimport.Candidate) (musicimport.AddResult, error)
 }
 
@@ -62,6 +66,9 @@ type Deps struct {
 	InternalToken string
 	// SignInOn says whether :9080 requires sign-in; nil means off. See rebindGuard.
 	SignInOn func() bool
+	// Series acts on a show of the library (the Library page's actions); nil leaves its tools
+	// answering that they are unavailable.
+	Series SeriesActions
 }
 
 type server struct {
@@ -78,6 +85,11 @@ const (
 
 // NewServer builds the MCP server with every tool registered.
 func NewServer(deps Deps) *sdk.Server {
+	_, srv := newServer(deps)
+	return srv
+}
+
+func newServer(deps Deps) (*server, *sdk.Server) {
 	if deps.Backend == nil {
 		deps.Backend = &realBackend{config: deps.Config, brainz: musicimport.NewMusicBrainz(), token: deps.InternalToken}
 	}
@@ -92,12 +104,15 @@ func NewServer(deps Deps) *sdk.Server {
 	s.registerAudio(srv)
 	s.registerMusic(srv)
 	s.registerLibrary(srv)
-	return srv
+	s.registerSeries(srv)
+	return s, srv
 }
 
-// Register mounts the server on mux at /mcp.
+// Register mounts the server on mux at /mcp and the same tools as REST under /api/library/:
+// one job table, so a search started either way is read and added either way.
 func Register(mux *http.ServeMux, deps Deps) {
-	srv := NewServer(deps)
+	s, srv := newServer(deps)
+	s.mountREST(mux)
 	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv },
 		&sdk.StreamableHTTPOptions{DisableLocalhostProtection: true}) // rebindGuard does it
 	mux.Handle("/mcp", rebindGuard(deps.SignInOn, h))
@@ -138,7 +153,25 @@ Rules:
 - Report the choice, the outcome in one line, and anything that did not go as described. Keep rejected candidates and raw responses for when the user asks.
 - A search running while a scheduled sync runs can be slow: both hit the same indexers.`
 
-// errResult is the tool error convention: the message says which half broke.
+// errResult is the tool error convention: the message says which half broke. The REST twin
+// reads its HTTP status from _meta.
 func errResult(err error) *sdk.CallToolResult {
-	return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: err.Error()}}}
+	r := &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: err.Error()}}}
+	var up upstreamError
+	switch {
+	case errors.Is(err, library.ErrLibraryFromMaster):
+		r.Meta = sdk.Meta{metaStatus: http.StatusConflict}
+	case errors.Is(err, ErrTooManyJobs):
+		r.Meta = sdk.Meta{metaStatus: http.StatusServiceUnavailable}
+	case errors.As(err, &up):
+		r.Meta = sdk.Meta{metaStatus: http.StatusBadGateway}
+	}
+	return r
 }
+
+const metaStatus = "tiramisu/http_status"
+
+// upstreamError marks a failure of TMDB or MusicBrainz, not of the request.
+type upstreamError struct{ error }
+
+func (u upstreamError) Unwrap() error { return u.error }

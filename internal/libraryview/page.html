@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tiramisu — Library</title>
+<link rel="stylesheet" href="/ui/theme.css">
+<script src="/ui/theme.js"></script>
+<script src="/ui/auth.js"></script>
+<style>
+.content { gap: 36px; padding-top: 32px; }
+.lv-head { display: flex; align-items: flex-end; gap: 24px; }
+.lv-head .text { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.lv-head p { margin: 0; color: var(--ink2); }
+.lv-head p.att { color: var(--accent-ink); }
+.legend { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.rd { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 10px; color: var(--ink3); white-space: nowrap; }
+.rd .lamp, .lv .lamp { width: 7px; height: 7px; flex-basis: 7px; }
+.rd.dead { color: var(--accent-ink); }
+.sec { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sec-head { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--hair); min-height: 39px; }
+.sec-head .n { font-family: var(--mono); font-size: 10px; color: var(--ink3); white-space: nowrap; }
+.sec-head .spacer { flex: 1; }
+.empty-row { color: var(--ink3); padding: 6px 0; }
+.more { align-self: flex-start; }
+/* needs attention */
+.issue { display: grid; grid-template-columns: 260px minmax(0, 1fr) auto; gap: 20px; align-items: center; padding: 6px 0; }
+.issue .what { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.issue .t { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.issue .sub { font-family: var(--mono); font-size: 10px; color: var(--ink3); }
+.issue .why { color: var(--ink2); font-size: 11px; }
+.issue .acts { display: flex; gap: 8px; justify-content: flex-end; }
+/* films */
+.films { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 16px; }
+.film { display: flex; flex-direction: column; gap: 6px; min-width: 0; cursor: pointer; text-align: left; border: 0; background: none; padding: 0; color: inherit; font: inherit; }
+.poster { display: block; aspect-ratio: 2 / 3; width: 100%; border: 1px solid var(--hair); border-radius: 3px; background-color: var(--well); background-size: cover; background-position: center; }
+.poster.t1 { background-color: var(--hair); } .poster.t3 { background-color: var(--hair2); }
+.poster { overflow: hidden; }
+.poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.film .ti { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.film .me { font-size: 11px; color: var(--ink3); }
+.film .te { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10px; color: var(--ink2); white-space: nowrap; overflow: hidden; }
+.film:hover .ti { text-decoration: underline; text-underline-offset: 2px; }
+/* series + music */
+.two { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 40px; align-items: start; }
+.show { display: flex; gap: 12px; align-items: center; padding: 8px 0; }
+.show .sp { flex: 0 0 32px; width: 32px; height: 48px; border: 1px solid var(--hair); border-radius: 2px; background: var(--well); overflow: hidden; }
+.show .sp img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.show .sbody { flex: 1; min-width: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 16px; align-items: center; }
+.show .nm { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.show .su { font-size: 11px; color: var(--ink3); margin-top: 3px; }
+.show .su.miss { color: var(--accent-ink); }
+.strip { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.season { display: flex; flex-direction: column; gap: 4px; }
+.season .sn { font-family: var(--mono); font-size: 10px; color: var(--ink3); }
+.eps { display: flex; gap: 2px; flex-wrap: wrap; max-width: 420px; }
+.ep { display: inline-block; width: 5px; height: 12px; background: var(--ink); }
+.ep.missing { background: transparent; box-shadow: inset 0 0 0 1px var(--accent-ink); }
+.eplegend { display: flex; gap: 10px; align-items: center; }
+.eplegend span { display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono); font-size: 10px; color: var(--ink3); }
+.eplegend .ep { height: 10px; }
+.album { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 6px 0; }
+.album .cv { width: 32px; height: 32px; border: 1px solid var(--hair); border-radius: 2px; background: var(--well); }
+.album .na { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.album .al { display: flex; align-items: center; gap: 6px; font-weight: 500; min-width: 0; }
+.album .al > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.album .ar { font-size: 11px; color: var(--ink3); }
+.album .mo { font-family: var(--mono); font-size: 10px; color: var(--ink3); white-space: nowrap; }
+.album .fm { color: var(--ink2); }
+.album .bad { color: var(--accent-ink); }
+/* drawer */
+.drawer { position: fixed; inset: 0 0 0 auto; width: 480px; max-width: 100vw; z-index: 50; background: var(--panel); border-left: 1px solid var(--hair); display: flex; flex-direction: column; transform: translateX(100%); transition: transform .2s; overflow-y: auto; visibility: hidden; }
+.drawer.open { transform: none; visibility: visible; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .25); }
+.drawer .dh { display: flex; align-items: center; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--hair); min-height: 52px; }
+.drawer .dh .spacer { flex: 1; }
+.drawer .db { padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+.drawer .top { display: flex; gap: 16px; align-items: flex-start; }
+.drawer .top .poster { width: 96px; flex: 0 0 96px; }
+.drawer .top .tx { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.drawer .h2 { font-size: 20px; font-weight: 300; margin: 0; }
+.drawer .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.facts { display: flex; flex-direction: column; }
+.fact { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 7px 0; }
+.fact .k { font-size: 11px; color: var(--ink3); }
+.fact .v { overflow-wrap: anywhere; }
+.fact .v.mono { font-size: 10px; }
+.drawer .acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.drawer .acts .spacer { flex: 1; }
+.drawer .note { font-size: 11px; color: var(--ink3); margin: 0; }
+.err-text { color: var(--accent-ink); }
+.status { font-size: 11px; color: var(--ink2); }
+.show[data-series], .issue[data-series] { cursor: pointer; }
+.show[data-series]:hover .nm span:last-child, .issue[data-series]:hover .t { text-decoration: underline; text-underline-offset: 2px; }
+.issue .open { font-size: 11px; font-weight: 500; color: var(--ink2); white-space: nowrap; }
+.album .cv { overflow: hidden; }
+.album .cv img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.drawer .seasons { display: flex; flex-direction: column; gap: 14px; }
+.drawer .sea-head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10px; color: var(--ink3); }
+.drawer .sea-head .miss { color: var(--accent-ink); }
+.drawer .eps { gap: 3px; max-width: none; margin-top: 8px; }
+.drawer .ep { width: 8px; height: 16px; }
+.drawer .acts2 { display: flex; flex-direction: column; gap: 8px; }
+.drawer .acts2 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.drawer .acts2 .row .spacer { flex: 1; }
+#notices { display: flex; flex-direction: column; }
+#notices:empty { display: none; }
+#notices .rs-banner { margin-bottom: 8px; }
+.status.err { color: var(--accent-ink); }
+.lv-top { display: flex; flex-direction: column; gap: 20px; }
+/* The system's .input, large: the same well, hairline and ink focus, only bigger. */
+.input.lg { height: 48px; padding: 0 16px; gap: 12px; color: var(--ink3); cursor: text; }
+.input.lg input { font-size: 15px; color: var(--ink); }
+.input.lg .kbd { font-family: var(--mono); font-size: 10px; color: var(--ink3); border: 1px solid var(--hair2); border-radius: 3px; padding: 0 4px; }
+.topbar .title-sm, .topbar .lv-sm { display: none; }
+.show .nm span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.show .nm { min-width: 0; }
+.issue { padding: 10px 0; }
+.issue .t, .show .nm { gap: 8px; }
+/* search: add to the library */
+.add-card .kind { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10px; color: var(--ink3); }
+.add-albums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+.add-albums .sub-label, .add-albums .more { grid-column: 1 / -1; }
+/* While searching, the library's albums take the full width in two columns, like the ones to add. */
+.searching .two { grid-template-columns: minmax(0, 1fr); }
+.searching #albums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+.add-albums .album { cursor: pointer; border: 0; background: none; color: inherit; font: inherit; text-align: left; width: 100%; }
+.add-albums .album:hover .al > span:first-child { text-decoration: underline; text-underline-offset: 2px; }
+.sub-label { font-family: var(--mono); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); padding-top: 8px; }
+.rel { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--hair); border-radius: 4px; }
+.rel.best { border-color: var(--ink); background: var(--well); }
+.rel .rt { display: flex; gap: 8px; align-items: center; }
+.rel .rn { flex: 1; min-width: 0; font-family: var(--mono); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rel .rm { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rel .rm .spacer { flex: 1; }
+.rel .rs { font-family: var(--mono); font-size: 10px; color: var(--ink3); white-space: nowrap; }
+.rel .bestl { font-family: var(--mono); font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); }
+.rels { display: flex; flex-direction: column; gap: 10px; }
+.chip-tag.out { color: var(--accent-ink); border-color: var(--accent-ink); }
+.rels > p { margin: 0; }
+.rels-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; row-gap: 4px; }
+.rels-head .mono { white-space: nowrap; }
+.rels-head .spacer { flex: 1; }
+.drawer .album-cover { width: 96px; height: 96px; flex: 0 0 96px; border: 1px solid var(--hair); border-radius: 2px; background: var(--well); overflow: hidden; }
+.drawer .album-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* loading: outlines where the results will be, one lamp per source */
+.srcs { display: block; }
+.src { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10px; color: var(--ink3); }
+.src.done { color: var(--ink2); }
+.src .lamp { width: 7px; height: 7px; flex-basis: 7px; }
+.slot { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.slot .pf { aspect-ratio: 2 / 3; border: 1px solid var(--hair); border-radius: 3px; }
+.bar { display: block; height: 8px; background: var(--hair); border-radius: 1px; }
+.bar.s { height: 6px; }
+.sec-group { display: flex; align-items: center; gap: 10px; margin-bottom: -20px; }
+.sec-group .n { font-family: var(--mono); font-size: 10px; color: var(--ink3); }
+/* Peer spinner: eight peers on a ring, pulsing in turn. */
+.peer-spin { position: relative; width: 26px; height: 26px; flex: 0 0 26px; }
+.peer-spin i { position: absolute; left: 10.5px; top: 10.5px; width: 5px; height: 5px; border-radius: 50%; background: var(--ink); opacity: .15; animation: peerpulse .96s linear infinite; }
+@keyframes peerpulse { 0% { opacity: 1; } 100% { opacity: .15; } }
+.add-loading { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+@media (prefers-reduced-motion: reduce) { .peer-spin i { animation: none; opacity: .5; } }
+/* Search swarm: sources as stations, packets riding the pipes while they are asked (live swarm language). */
+.sw { display: block; width: 100%; height: auto; overflow: visible; }
+.sw .sw-track { fill: none; stroke: var(--hair2); stroke-width: 1; }
+.sw .sw-packets { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 9 70; animation: swflow 1.3s linear infinite; }
+.sw .sw-pipe { fill: none; stroke: var(--ink); }
+.sw .sw-pipe.err { stroke: var(--accent); }
+.sw .sw-pipe.out { stroke: var(--hair2); }
+.sw .sw-st { fill: var(--panel); stroke: var(--hair2); stroke-width: 1; }
+.sw .sw-st.on { stroke: var(--ink); }
+.sw .sw-dot { fill: var(--ink); }
+.sw .sw-dot.err { fill: var(--accent); }
+.sw .sw-halo { fill: none; stroke: var(--ink); stroke-width: 1; opacity: .3; transform-box: fill-box; transform-origin: center; animation: halo 2s ease-in-out infinite; }
+.sw .sw-q { fill: none; stroke: var(--ink); stroke-width: 1; }
+.sw text { font-family: var(--mono); font-size: 10px; fill: var(--ink2); }
+.sw text.dim { fill: var(--ink3); }
+.sw text.ink { fill: var(--ink); }
+@keyframes swflow { to { stroke-dashoffset: -79; } }
+@media (prefers-reduced-motion: reduce) { .sw .sw-packets, .sw .sw-halo { animation: none; } }
+/* Loading outlines breathe: the page is working, not stuck. */
+.slot .pf, .slot .bar, .rel.slot .bar, .rel.slot .ob, .rel.slot .ot { animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .slot .pf, .slot .bar, .rel.slot .bar, .rel.slot .ob, .rel.slot .ot { animation: none; } }
+.rel.slot .rt, .rel.slot .rm { display: flex; gap: 6px; align-items: center; }
+.rel.slot .ob { width: 44px; height: 22px; border: 1px solid var(--hair); border-radius: 3px; flex: 0 0 auto; }
+.rel.slot .ot { width: 34px; height: 14px; border: 1px solid var(--hair); border-radius: 2px; }
+.rels-head .lamp { width: 7px; height: 7px; flex-basis: 7px; }
+@media (max-width: 1100px) {
+  .films { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .two { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  .content { gap: 28px; }
+  .lv-top .h1 { display: none; }
+  .input.lg { height: 44px; }
+  .input.lg input { font-size: 14px; }
+  .input.lg .kbd { display: none; }
+  .topbar .lv-menu-l { display: none; }
+  .topbar { padding: 0 8px 0 16px; }
+  .topbar .lv-sm { display: inline-flex; }
+  .topbar .title-sm { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 500; }
+  .topbar .title-sm .grille { grid-template-columns: repeat(3, 3.2px); gap: 1.2px; }
+  .topbar .title-sm .grille i { width: 3.2px; height: 3.2px; }
+  #film-sort { display: none !important; }
+  .lv-head .legend { margin-top: 4px; }
+  .lv-head { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .lv-head .h1 { display: none; }
+  .lv-head p { font-size: 11px; }
+  .lv-head #counts { color: var(--ink); }
+  .sec-head { flex-wrap: wrap; row-gap: 10px; }
+  .sec-head .label { white-space: nowrap; }
+  .issue { grid-template-columns: 1fr; gap: 8px; }
+  .issue .acts { justify-content: flex-start; }
+  .films { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .show { align-items: flex-start; }
+  .show .sbody { grid-template-columns: 1fr; gap: 8px; }
+  .eps { max-width: none; }
+  .album { grid-template-columns: 32px minmax(0, 1fr) auto; }
+  .add-albums, .searching #albums { grid-template-columns: minmax(0, 1fr); }
+  .album .fm { display: none; }
+  .drawer .dh, .drawer .db { padding-left: 16px; padding-right: 16px; }
+}
+</style>
+</head>
+<body class="lv">
+<div class="app">
+  <aside class="rail" aria-label="Navigation">
+    <a class="brand" href="/dashboard">
+      <span class="grille" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      <span><span class="word">tiramisu</span><br><span class="sub">unified engine</span></span>
+    </a>
+    <nav class="nav">
+      <span class="label">Monitor</span>
+      <a href="/dashboard"><span class="num">◉</span>Dashboard</a>
+      <a href="/library" class="active"><span class="num">◧</span>Library</a>
+    </nav>
+    <nav class="nav">
+      <span class="label">Settings</span>
+      <a href="/control#streaming"><span class="num">01</span>Streaming &amp; FUSE</a>
+      <a href="/control#network"><span class="num">02</span>Network &amp; VPN</a>
+      <a href="/control#sources"><span class="num">03</span>Sources &amp; Media</a>
+      <a href="/control#engine"><span class="num">04</span>Tentacle</a>
+      <a href="/control#release"><span class="num">05</span>Release Selection</a>
+      <a href="/control#scheduler"><span class="num">06</span>Scheduler</a>
+      <a href="/control#access"><span class="num">07</span>Access</a>
+      <a href="/control#history"><span class="num">08</span>History</a>
+      <a href="/control#friends"><span class="num">09</span>Friends</a>
+    </nav>
+    <nav class="nav">
+      <span class="label">Reference</span>
+      <a href="/api-docs"><span class="num">{}</span>API</a>
+    </nav>
+    <div class="rail-foot">
+      <span class="mono faint small" id="rail-version">—</span>
+      <a class="row" id="rail-update" hidden href="https://github.com/MrRobotoGit/tiramisu/releases/latest" target="_blank" rel="noopener"><span class="chip-tag">Update</span><span class="txt small"></span></a>
+      <hr>
+      <div class="row">
+        <div class="seg sm" role="group" aria-label="Theme">
+          <button type="button" data-theme-choice="light" onclick="TiramisuUI.setTheme('light')">Light</button>
+          <button type="button" data-theme-choice="dark" onclick="TiramisuUI.setTheme('dark')">Dark</button>
+          <button type="button" data-theme-choice="auto" onclick="TiramisuUI.setTheme('auto')">Auto</button>
+        </div>
+      </div>
+      <a href="https://github.com/sponsors/MrRobotoGit" target="_blank" rel="noopener">♥&nbsp; Support the project</a>
+      <a href="https://github.com/MrRobotoGit/tiramisu" target="_blank" rel="noopener">★&nbsp; Star on GitHub <span class="chip-tag" id="rail-stars" hidden></span></a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button type="button" class="btn sm menu-btn lv-menu-l" onclick="TiramisuUI.toggleRail(true)" aria-label="Open navigation">≡</button>
+      <span class="title-sm"><span class="grille" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>Library</span>
+      <span class="crumb hide-sm">Monitor &nbsp;/&nbsp; Library</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn sm lv-sm" onclick="TiramisuUI.toggleRail(true)" aria-label="Open navigation">≡</button>
+    </header>
+
+    <div class="content">
+
+      <div id="notices" aria-live="polite"></div>
+      <div class="lv-top">
+        <h1 class="h1">Library</h1>
+        <label class="input lg"><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.2 10.2l4 4" stroke="currentColor" stroke-width="1.5"/></svg><input type="search" id="filter" placeholder="Search the library, or find films, series and albums to add" autocomplete="off" aria-label="Search the library, or find titles to add"><span class="kbd">/</span></label>
+      </div>
+      <div class="lv-head">
+        <div class="text">
+          <p id="counts">Reading the library…</p>
+          <p class="att" id="att-line" hidden></p>
+        </div>
+        <div class="legend" aria-label="Start readiness">
+          <span class="rd"><span class="lamp"></span>starts instantly</span>
+          <span class="rd"><span class="lamp off"></span>cold start</span>
+          <span class="rd dead"><span class="lamp err"></span>no peers</span>
+        </div>
+      </div>
+
+      <section class="sec" id="sec-issues" hidden>
+        <div class="sec-head"><span class="label ink">Needs attention</span><span class="n" id="issues-n"></span></div>
+        <div id="issues"></div>
+        <button type="button" class="btn sm ghost more" id="issues-more" hidden></button>
+      </section>
+
+      <div class="sec-group" id="lib-group" hidden><span class="label ink">In your library</span><span class="n" id="lib-n"></span></div>
+      <section class="sec">
+        <div class="sec-head">
+          <span class="label ink" id="films-title">Films · recently added</span><span class="n" id="films-n"></span><span class="spacer"></span>
+          <div class="seg sm" role="group" aria-label="Sort films" id="film-sort">
+            <button type="button" data-sort="added" class="active">Added</button>
+            <button type="button" data-sort="az">A–Z</button>
+            <button type="button" data-sort="size">Size</button>
+            <button type="button" data-sort="quality">Quality</button>
+          </div>
+        </div>
+        <div class="films" id="films"></div>
+        <button type="button" class="btn sm ghost more" id="films-more" hidden>Show more</button>
+      </section>
+
+      <div class="two">
+        <section class="sec">
+          <div class="sec-head"><span class="label ink" id="shows-title">Series · recently updated</span><span class="n" id="shows-n"></span><span class="spacer"></span>
+            <span class="eplegend hide-sm"><span><i class="ep"></i>on disk</span><span><i class="ep missing"></i>missing</span></span></div>
+          <div id="shows"></div>
+          <button type="button" class="btn sm ghost more" id="shows-more" hidden>Show more</button>
+        </section>
+        <section class="sec">
+          <div class="sec-head"><span class="label ink" id="albums-title">Music · recently added</span><span class="n" id="albums-n"></span></div>
+          <div id="albums"></div>
+          <button type="button" class="btn sm ghost more" id="albums-more" hidden>Show more</button>
+        </section>
+      </div>
+
+      <section class="sec" id="sec-add" hidden>
+        <div class="sec-head"><span class="label ink">Add to the library</span><span class="n" id="add-n"></span><span class="spacer"></span>
+          <div class="seg sm" role="group" aria-label="Kind" id="add-kind">
+            <button type="button" data-kind="all" class="active">All</button>
+            <button type="button" data-kind="movie">Films</button>
+            <button type="button" data-kind="tv">Series</button>
+            <button type="button" data-kind="album">Albums</button>
+          </div>
+        </div>
+        <div class="srcs" id="add-srcs" hidden></div>
+        <div class="films" id="add-titles"></div>
+        <div class="add-albums" id="add-albums"></div>
+        <p class="note small faint" id="add-note">Titles already in the library are not repeated here. Choosing one searches the indexers the way the sync does: films and series with your Release Selection profile, albums with the music sync's rules (lossless only, seeder floor, size cap).</p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<aside class="drawer" id="drawer" aria-label="Film" aria-hidden="true">
+  <div class="dh"><span class="label" id="drawer-kind">Film</span><span class="spacer"></span><button type="button" class="key" id="drawer-close" aria-label="Close">✕</button></div>
+  <div class="db" id="drawer-body"></div>
+</aside>
+
+<dialog class="rs-dialog" id="confirm" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <div class="card-head"><span class="title" id="confirm-title"></span></div>
+    <div class="card-body"><p id="confirm-text"></p></div>
+    <div class="rs-foot"><span class="spacer" style="flex:1"></span><button type="submit" class="btn sm ghost" value="cancel">Cancel</button><button type="submit" class="btn sm danger" value="ok" id="confirm-ok"></button></div>
+  </form>
+</dialog>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const num = n => Number(n || 0).toLocaleString('en-US');
+  const gb = b => b > 0 ? (b / 1e9).toFixed(1) + ' GB' : '';
+  const join = (...p) => p.filter(Boolean).join(' · ');
+  const lampCls = r => r === 'instant' ? 'lamp' : r === 'dead' ? 'lamp err' : 'lamp off';
+  const readyTxt = r => r === 'instant' ? 'starts instantly' : r === 'dead' ? 'no peers' : 'cold start';
+  const phone = () => matchMedia('(max-width: 900px)').matches;
+  const firstN = { films: () => phone() ? 3 : 8, shows: () => phone() ? 3 : 6, albums: () => phone() ? 3 : 5, issues: () => phone() ? 3 : 6 };
+  const titles = { films: 'Films', shows: 'Series', albums: 'Music' };
+  const recentTitles = { films: 'Films · recently added', shows: 'Series · recently updated', albums: 'Music · recently added' };
+  const sortTitles = { az: 'A–Z', size: 'by size', quality: 'by quality' };
+  const phoneTitles = { films: 'Films · recently added', shows: 'Series', albums: 'Music' };
+
+  // lists[k]: null = the overview's recent items; else a page set read from /list.
+  const state = { ov: null, q: '', sort: 'added', issuesAll: false, lists: { films: null, shows: null, albums: null } };
+
+  async function getJSON(url, opts) {
+    const r = await fetch(url, Object.assign({ headers: { Accept: 'application/json' } }, opts));
+    const text = await r.text();
+    let body = {};
+    try { body = text ? JSON.parse(text) : {}; } catch (_) { body = { error: text.trim() }; }
+    if (!r.ok) throw new Error(body.message || body.error || ('HTTP ' + r.status));
+    return body;
+  }
+
+  const posterImg = imdb => /^tt\d{7,10}$/.test(imdb || '') ? `<img src="/api/library-view/poster?imdb=${imdb}" loading="lazy" alt="" onerror="this.remove()">` : '';
+  const filmCard = (f, i) => `<button type="button" class="film" data-path="${esc(f.path)}">
+      <span class="poster t${i % 4}">${posterImg(f.imdb)}</span>
+      <span class="ti" title="${esc(f.title)}">${esc(f.title)}</span>
+      <span class="me">${esc(join(f.year, gb(f.size)))}</span>
+      <span class="te"><span class="${lampCls(f.ready)}" title="${readyTxt(f.ready)}"></span>${esc((f.tags || []).join(' · '))}</span>
+    </button>`;
+  const epCode = (n, i) => `S${String(n).padStart(2, '0')}E${String(i + 1).padStart(2, '0')}`;
+  const showRow = s => `<div class="show" role="button" tabindex="0" data-series="${esc(s.key)}"><span class="sp">${showArt(s.key)}</span><div class="sbody"><div><div class="nm"><span class="${lampCls(s.ready)}" title="${readyTxt(s.ready)}"></span><span title="${esc(s.name)}">${esc(s.name)}</span></div>
+      <div class="su${s.have < s.total ? ' miss' : ''}">${esc(join(s.year, `${s.have} of ${s.total} episodes`))}</div></div>
+      <div class="strip">${(s.seasons || []).map(se => `<div class="season"><span class="sn">S${se.n}</span><div class="eps">${se.episodes.map((e, i) => `<i class="ep${e === 'missing' ? ' missing' : ''}" title="${epCode(se.n, i)}${e === 'missing' ? ' missing' : ''}"></i>`).join('')}</div></div>`).join('')}</div></div></div>`;
+  const coverImg = a => `<img src="/api/library-view/art?artist=${encodeURIComponent(a.artist)}&album=${encodeURIComponent(a.album)}" loading="lazy" alt="" onerror="this.remove()">`;
+  const albumRow = a => `<div class="album"><span class="cv">${coverImg(a)}</span><div class="na"><span class="al"><span>${esc(a.album)}</span>${a.new ? '<span class="chip-tag sig-yellow">New</span>' : ''}</span>
+      <span class="ar">${esc(a.artist)}${a.failing ? ` · <span class="bad">${a.failing} failing</span>` : ''}</span></div>
+      <span class="mo">${esc(a.year)}</span><span class="mo fm">${esc(a.format)}</span></div>`;
+  const rows = { films: filmCard, shows: showRow, albums: albumRow };
+  function issueRow(i) {
+    if (i.action === 'series') {
+      return `<div class="issue" role="button" tabindex="0" data-series="${esc(i.path)}"><div class="what"><span class="t"><span class="lamp err"></span>${esc(i.title)}</span><span class="sub">${esc(i.sub)}</span></div>
+      <span class="why">${esc(i.why)}</span><div class="acts"><span class="open">Open ›</span></div></div>`;
+    }
+    const acts = [];
+    if (i.kind === 'dead' && i.path) {
+      acts.push(`<button type="button" class="btn sm" data-replace="${esc(i.path)}" data-title="${esc(i.title)}">Replace release</button>`);
+      acts.push(`<button type="button" class="btn sm danger" data-remove="${esc(i.path)}" data-title="${esc(i.title)}">Remove</button>`);
+    } else if (i.action) acts.push(`<button type="button" class="btn sm" data-run="${esc(i.action)}">Search now</button>`);
+    return `<div class="issue"><div class="what"><span class="t"><span class="lamp err"></span>${esc(i.title)}</span><span class="sub">${esc(i.sub)}</span></div>
+      <span class="why">${esc(i.why)}</span><div class="acts">${acts.join('')}</div></div>`;
+  }
+
+  function render() {
+    const ov = state.ov;
+    if (!ov) return;
+    const c = ov.counts;
+    $('counts').textContent = `${num(c.films)} films · ${num(c.series)} series, ${num(c.episodes)} episodes · ${num(c.albums)} albums by ${num(c.artists)} artists.`;
+    const n = ov.issues_total, partial = (ov.partial || []).length ? ` Not read: ${ov.partial.join(', ')}.` : '';
+    $('att-line').hidden = !n && !partial;
+    $('att-line').textContent = (n ? (n === 1 ? '1 title needs attention.' : `${num(n)} titles need attention.`) : '') + partial;
+
+    const ql = state.q.toLowerCase();
+    const pool = ql ? ov.issues.filter(i => (i.title + ' ' + i.sub).toLowerCase().includes(ql)) : ov.issues;
+    $('sec-issues').hidden = !pool.length;
+    $('issues-n').textContent = num(ql ? pool.length : n);
+    const shown = state.issuesAll ? pool : pool.slice(0, firstN.issues());
+    $('issues').innerHTML = shown.map(issueRow).join('');
+    const rest = pool.length - shown.length;
+    $('issues-more').hidden = rest <= 0 && !state.issuesAll;
+    $('issues-more').textContent = state.issuesAll ? 'Show fewer' : `Show ${num(rest)} more`;
+
+    for (const k of ['films', 'shows', 'albums']) {
+      const l = state.lists[k], total = { films: c.films, shows: c.series, albums: c.albums }[k];
+      const items = l ? l.items : ov[k].slice(0, firstN[k]());
+      $(k).innerHTML = items.length ? items.map(rows[k]).join('') : `<div class="empty-row">${state.q ? 'Nothing matches.' : 'Nothing here yet.'}</div>`;
+      const of = l ? l.total : total;
+      const short = phone() && !state.q;
+      $(k + '-n').textContent = short ? num(k === 'films' ? items.length : of) : `${num(items.length)} of ${num(of)}`;
+      $(k + '-title').textContent = state.q ? titles[k]
+        : short ? phoneTitles[k] : k === 'films' && state.sort !== 'added' ? `Films · ${sortTitles[state.sort]}` : recentTitles[k];
+      $(k + '-more').hidden = items.length >= of;
+      // While filtering, a section with no match steps aside so the matches come first.
+      $(k).closest('.sec').hidden = !!(state.q && l && l.total === 0);
+    }
+    // While filtering, the library's matches sit under one heading: IN YOUR LIBRARY.
+    const inLib = ['films', 'shows', 'albums'].reduce((n, k) => n + (state.lists[k]?.total || 0), 0);
+    $('lib-group').hidden = !state.q || !inLib;
+    document.body.classList.toggle('searching', !!state.q);
+    $('lib-n').textContent = num(inLib);
+    if (typeof renderAdd === 'function' && add.q && add.q === state.q) renderAdd();
+  }
+
+  // gen[k] changes whenever the list is reset: a reply to an older request is dropped.
+  const gen = { films: 0, shows: 0, albums: 0 }, busy = { films: false, shows: false, albums: false };
+  async function loadList(k, append) {
+    if (append && busy[k]) return; // a second click while the page is on its way
+    const g = append ? gen[k] : ++gen[k];
+    busy[k] = true;
+    try {
+      const cur = append ? state.lists[k] : null;
+      const step = k === 'films' ? (phone() ? 12 : 24) : 20;
+      const url = (offset, limit) => `/api/library-view/list?kind=${k}&sort=${k === 'films' ? state.sort : ''}&q=${encodeURIComponent(state.q)}&offset=${offset}&limit=${limit}`;
+      let p = await getJSON(url(cur ? cur.items.length : 0, step));
+      if (g !== gen[k]) return;
+      let items = cur ? cur.items.concat(p.items) : p.items;
+      if (cur && p.built_ns !== cur.built) {
+        // The library was rebuilt between pages: offsets moved, so read everything shown again.
+        const want = cur.items.length + step;
+        items = [];
+        do {
+          p = await getJSON(url(items.length, Math.min(want - items.length, 200)));
+          if (g !== gen[k]) return;
+          items = items.concat(p.items);
+        } while (items.length < want && items.length < p.total && p.items.length);
+      }
+      state.lists[k] = { total: p.total, items, built: p.built_ns };
+      render();
+    } finally {
+      if (g === gen[k]) busy[k] = false;
+    }
+  }
+  function more(k) {
+    // The first "Show more" on the recent view starts the full list from the top.
+    loadList(k, !!state.lists[k]).catch(showError);
+  }
+  function relist() {
+    for (const k of ['films', 'shows', 'albums']) {
+      if (state.q || (k === 'films' && state.sort !== 'added')) loadList(k, false).catch(showError);
+      else { gen[k]++; busy[k] = false; state.lists[k] = null; }
+    }
+    render();
+  }
+
+  let loads = 0;
+  async function load(fresh) {
+    const mine = ++loads;
+    try {
+      const ov = await getJSON('/api/library-view/overview' + (fresh ? '?fresh=1' : ''));
+      if (mine !== loads) return; // a later load (after an action) won
+      state.ov = ov;
+      for (const k of ['films', 'shows', 'albums']) { gen[k]++; busy[k] = false; state.lists[k] = null; }
+      render();
+      if (state.q || state.sort !== 'added') relist();
+    } catch (e) { if (mine === loads) showError(e); }
+  }
+  function showError(e) {
+    $('counts').innerHTML = `<span class="err-text">The library cannot be read: ${esc(e.message)}</span>`;
+  }
+
+  // ----- filter, sort, more -----
+  let timer, addTimer;
+  const f = $('filter');
+  if (matchMedia('(max-width: 900px)').matches) f.placeholder = 'Search or add films, series, albums';
+  [f].forEach(inp => inp.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { state.q = inp.value.trim(); relist(); }, 200);
+    clearTimeout(addTimer);
+    addTimer = setTimeout(() => searchAdd(inp.value.trim()), 600);
+  }));
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeDrawer();
+    if (e.key !== '/' || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    e.preventDefault();
+    f.focus();
+  });
+  $('film-sort').addEventListener('click', e => {
+    const b = e.target.closest('button[data-sort]');
+    if (!b) return;
+    state.sort = b.dataset.sort;
+    $('film-sort').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+    relist();
+  });
+  for (const k of ['films', 'shows', 'albums']) $(k + '-more').addEventListener('click', () => more(k));
+  $('issues-more').addEventListener('click', () => { state.issuesAll = !state.issuesAll; render(); });
+
+  // ----- drawer -----
+  const drawer = $('drawer');
+  let opener = null, opening = 0;
+  function closeDrawer() {
+    if (!drawer.classList.contains('open')) return;
+    drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true');
+    opening++; dropSearch();
+    opener?.focus();
+  }
+  $('drawer-close').addEventListener('click', closeDrawer);
+  const when = s => s > 0 ? new Date(s * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const dur = s => s ? `${Math.floor(s / 3600)}h ${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}m` : '';
+  const mb = b => Math.round(b / (1 << 20)) + ' MB';
+  async function openFilm(path, from) {
+    const mine = openDrawer('Film', from);
+    let d;
+    try { d = await getJSON('/api/library-view/title?path=' + encodeURIComponent(path)); }
+    catch (e) { if (mine === opening) $('drawer-body').innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; return; }
+    if (mine !== opening) return; // another film was opened meanwhile
+    const chips = [...(d.tags || []), ...(d.audio || [])].map(c => `<span class="chip-tag">${esc(c)}</span>`).join('');
+    const fact = (k, v, mono) => v ? `<div class="fact"><span class="k">${k}</span><span class="v${mono ? ' mono' : ''}">${esc(v)}</span></div>` : '';
+    const swarm = d.failures
+      ? `${d.failures} failed check${d.failures === 1 ? '' : 's'} since ${when(d.first_fail)}` + (d.ready === 'dead' ? ' · no peers' : '')
+      : d.last_used ? `played ${when(d.last_used)} · no failed checks` : 'no failed checks';
+    const ssd = d.head_bytes ? `head ${mb(d.head_bytes)} · tail ${d.tail_ready ? 'complete' : 'not yet'}` : 'nothing yet';
+    $('drawer-body').innerHTML = `
+      <div class="top"><span class="poster t3">${posterImg(d.imdb)}</span><div class="tx">
+        <h2 class="h2">${esc(d.title)}</h2>
+        <span class="small faint">${esc(join(d.year, dur(d.duration_sec), d.director))}</span>
+        <span class="rd${d.ready === 'dead' ? ' dead' : ''}"><span class="${lampCls(d.ready)}"></span>${readyTxt(d.ready)}</span>
+        <div class="chips">${chips}</div></div></div>
+      <hr class="divider">
+      <div class="facts">
+        ${fact('Release', d.path.split('/').pop(), true)}
+        ${fact('Size', join(gb(d.size), d.bitrate_kbps ? Math.round(d.bitrate_kbps / 1000) + ' Mbps average' : ''))}
+        ${fact('Swarm', swarm)}
+        ${fact('On SSD', ssd)}
+        ${fact('Added', when(Math.floor(d.added_ns / 1e9)))}
+      </div>
+      <hr class="divider">
+      <div class="acts" id="drawer-acts"></div>
+      <p class="note">Playback stays on the native player: files reach it untouched, Dolby Vision included.</p>`;
+    drawerActions(d, $('drawer-acts'));
+  }
+  document.addEventListener('click', e => {
+    const card = e.target.closest('.film[data-path]');
+    if (card) openFilm(card.dataset.path, card);
+    const show = e.target.closest('[data-series]');
+    if (show && !e.target.closest('button, a')) openSeries(show.dataset.series, show);
+  });
+  document.addEventListener('keydown', e => {
+    const show = e.target.closest && e.target.closest('[data-series][role=button]');
+    if (show && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openSeries(show.dataset.series, show); }
+  });
+  function openDrawer(kind, from) {
+    dropSearch();
+    opener = from || null;
+    $('drawer-kind').textContent = kind;
+    drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false');
+    $('drawer-body').innerHTML = '<p class="note">Reading…</p>';
+    $('drawer-close').focus({ focusVisible: false });
+    return ++opening;
+  }
+  const showArt = key => `<img src="/api/library-view/art?show=${encodeURIComponent(key)}" loading="lazy" alt="" onerror="this.remove()">`;
+  async function openSeries(key, from) {
+    const mine = openDrawer('Series', from);
+    let d;
+    try { d = await getJSON('/api/library-view/series?key=' + encodeURIComponent(key)); }
+    catch (e) { if (mine === opening) $('drawer-body').innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; return; }
+    if (mine !== opening) return;
+    const fact = (k, v) => v ? `<div class="fact"><span class="k">${k}</span><span class="v">${esc(v)}</span></div>` : '';
+    const seasons = (d.seasons || []).map(se => {
+      const have = se.episodes.filter(e => e === 'disk').length, tot = se.episodes.length;
+      return `<div><div class="sea-head"><span>S${String(se.n).padStart(2, '0')}</span><span class="${have < tot ? 'miss' : ''}">${have} of ${tot} on disk</span></div>
+        <div class="eps">${se.episodes.map((e, i) => `<i class="ep${e === 'missing' ? ' missing' : ''}" title="${epCode(se.n, i)}${e === 'missing' ? ' missing' : ''}"></i>`).join('')}</div></div>`;
+    }).join('');
+    const nSeasons = (d.seasons || []).length;
+    const swarm = d.failing ? `${d.failing} release${d.failing === 1 ? '' : 's'} with failed checks · last ${when(d.last_fail)}` : 'no failed checks';
+    const missing = d.have < d.total;
+    $('drawer-body').innerHTML = `
+      <div class="top"><span class="poster t3">${showArt(d.key)}</span><div class="tx">
+        <h2 class="h2">${esc(d.name)}</h2>
+        <span class="small faint">${esc(join(d.year, nSeasons ? `${nSeasons} season${nSeasons === 1 ? '' : 's'}` : '', d.creator))}</span>
+        <span class="rd${d.ready === 'dead' ? ' dead' : ''}"><span class="${lampCls(d.ready)}"></span>${readyTxt(d.ready)}</span>
+        <div class="chips">${(d.tags || []).map(c => `<span class="chip-tag">${esc(c)}</span>`).join('')}</div></div></div>
+      <hr class="divider">
+      <div class="seasons">${seasons}</div>
+      <hr class="divider">
+      <div class="facts">
+        ${fact('Missing', d.missing)}
+        ${fact('Size', join(gb(d.size), `${d.on_disk} episode${d.on_disk === 1 ? '' : 's'}`))}
+        ${fact('Swarm', swarm)}
+        ${fact('On SSD', `${d.instant} of ${d.on_disk} episodes start instantly`)}
+        ${fact('Updated', when(Math.floor(d.updated_ns / 1e9)))}
+      </div>
+      <hr class="divider">
+      <div class="acts2">
+        <div class="row"><button type="button" class="btn sm" data-series-act="find" data-key="${esc(d.key)}" data-title="${esc(d.name)}" ${missing && d.can_search ? '' : 'disabled'} title="${missing ? '' : 'No episode is missing'}">Find missing episodes</button>
+          <button type="button" class="btn sm" data-series-act="replace" data-key="${esc(d.key)}" data-title="${esc(d.name)}" ${d.can_search ? '' : 'disabled'}>Replace release</button></div>
+      </div>
+      <p class="note">Find missing episodes searches this series now, only the seasons with holes. Replace release blacklists the releases on disk and searches every season again; an episode is swapped only when a new release is found. The TV sync runs both, never alongside itself.</p>
+      <div class="acts2"><div class="row">${d.open_url ? `<a class="btn sm primary" href="${esc(d.open_url)}" target="_blank" rel="noopener"><span class="ico">↗</span>Open in ${esc(d.open_in)}</a>` : ''}<span class="spacer"></span>
+          <button type="button" class="btn sm danger" data-series-act="remove" data-key="${esc(d.key)}" data-title="${esc(d.name)}">Remove</button></div></div>`;
+  }
+
+  fetch('/api/health').then(r => r.ok ? r.json() : null).then(h => {
+    if (!h) return;
+    TiramisuUI.setUptime(h.uptime);
+  }).catch(() => { }).finally(() => TiramisuUI.checkUpdate && TiramisuUI.checkUpdate());
+
+  // ----- actions: only what the Library API and the scheduler already do -----
+  const jobNames = { movies: 'movie sync', tv: 'TV sync' };
+  // The Control Panel's notice (rs-banner): green when done, outlined in accent when not.
+  function banner(ok, title, detail) {
+    const b = document.createElement('div');
+    b.className = 'rs-banner ' + (ok ? 'ok' : 'err');
+    b.setAttribute('role', ok ? 'status' : 'alert');
+    b.innerHTML = `<span class="lamp${ok ? '' : ' err'}"></span><div class="txt"><div class="title"></div><div class="small"></div></div><button type="button" class="key" aria-label="Dismiss">✕</button>`;
+    b.querySelector('.title').textContent = title;
+    b.querySelector('.small').textContent = detail || '';
+    b.querySelector('.key').onclick = () => b.remove();
+    $('notices').prepend(b);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (ok) setTimeout(() => { b.classList.add('gone'); setTimeout(() => b.remove(), 400); }, 8000);
+  }
+  function confirmDialog(title, text, ok) {
+    const dlg = $('confirm');
+    $('confirm-title').textContent = title; $('confirm-text').textContent = text; $('confirm-ok').textContent = ok;
+    return new Promise(resolve => {
+      dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok'), { once: true });
+      dlg.returnValue = ''; dlg.showModal();
+    });
+  }
+  const post = (url, body) => getJSON(url, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  // runJob answers the message to show, and whether it is an error.
+  async function runJob(job) {
+    try { await post(`/api/scheduler/${job}/run`); return [`The ${jobNames[job]} is running: reload the page when it ends.`, false]; }
+    catch (e) {
+      const busyRun = /already running/i.test(e.message);
+      return [busyRun ? `The ${jobNames[job]} is already running.` : `Could not start the ${jobNames[job]}: ${e.message}`, !busyRun];
+    }
+  }
+  async function remove(path, title, replace) {
+    const ok = await confirmDialog(replace ? `Replace ${title}?` : `Remove ${title}?`,
+      replace ? 'The current release is removed and blacklisted, then the movie sync looks for another one. Until it finds one the film is missing from the media server.'
+              : 'The film leaves the library and its release is blacklisted. The movie sync can still add a different release of it.',
+      replace ? 'Replace release' : 'Remove');
+    if (!ok) return;
+    try {
+      const r = await post('/api/library/remove', { path, blacklist: true });
+      closeDrawer();
+      const warn = [...(r.warnings || []), ...(r.torrent_errors || [])];
+      const details = [replace ? 'Release blacklisted' : 'Release blacklisted · the movie sync can add a different one'];
+      let bad = warn.length > 0;
+      if (replace) { const [m, e] = await runJob('movies'); details.push(m); bad = bad || e; }
+      if (warn.length) details.push('Warnings: ' + warn.join(' '));
+      banner(!bad, replace ? `${title}: release replaced` : `${title} removed`, details.join(' · '));
+      load(true);
+    } catch (e) { banner(false, `Could not ${replace ? 'replace' : 'remove'} ${title}`, e.message); }
+  }
+  const seasonsTxt = ss => !ss || !ss.length ? '' : ss.length === 1 ? `S${String(ss[0]).padStart(2, '0')}` : `S${String(ss[0]).padStart(2, '0')}–S${String(ss[ss.length - 1]).padStart(2, '0')}`;
+  async function seriesAction(act, key, title) {
+    if (act !== 'find') {
+      const ok = await confirmDialog(act === 'replace' ? `Replace the releases of ${title}?` : `Remove ${title}?`,
+        act === 'replace' ? 'The releases on disk are blacklisted for good (the show stays wanted) and the TV sync searches every season again. Each episode is swapped only when a new release is found: until then it stays playable.'
+                          : 'Every episode leaves the library, and the releases and the show are blacklisted: the TV sync will not add it back.',
+        act === 'replace' ? 'Replace release' : 'Remove');
+      if (!ok) return;
+    }
+    let r;
+    try { r = await post(`/api/library/series/${act}`, { key }); }
+    catch (e) { banner(false, `Could not ${act === 'find' ? 'search' : act} ${title}`, e.message); return; }
+    const timing = r.started ? 'now' : 'as soon as the TV sync in progress ends';
+    const warn = (r.warnings || []).length ? ' · Warnings: ' + r.warnings.join(' ') : '';
+    if (act === 'find') banner(true, `Looking for the missing episodes of ${title}`, `The TV sync searches ${seasonsTxt(r.seasons)} ${timing} · reload the page when it ends`);
+    else if (act === 'replace') banner(!warn, `${title}: ${r.blacklisted} release${r.blacklisted === 1 ? '' : 's'} blacklisted`, `The TV sync searches ${seasonsTxt(r.seasons)} ${timing} · each episode is swapped when a new release is found${warn}`);
+    else banner(!warn, `${title} removed`, `${r.removed} episodes · the TV sync will not add it back${warn}`);
+    if (act === 'remove') { closeDrawer(); load(true); }
+  }
+  document.addEventListener('click', e => {
+    const sb = e.target.closest('[data-series-act]');
+    if (sb) { sb.disabled = true; seriesAction(sb.dataset.seriesAct, sb.dataset.key, sb.dataset.title).finally(() => { sb.disabled = false; }); return; }
+    const b = e.target.closest('[data-run], [data-remove], [data-replace]');
+    if (!b) return;
+    if (b.dataset.run) runJob(b.dataset.run).then(([m, e]) => banner(!e, m));
+    else remove(b.dataset.remove || b.dataset.replace, b.dataset.title || '', !!b.dataset.replace);
+  });
+  function drawerActions(d, el) {
+    el.innerHTML = (d.open_url ? `<a class="btn sm primary" href="${esc(d.open_url)}" target="_blank" rel="noopener"><span class="ico">↗</span>Open in ${esc(d.open_in)}</a>` : '')
+      + `<button type="button" class="btn sm" data-replace="${esc(d.path)}" data-title="${esc(d.title)}">Replace release</button>`
+      + `<span class="spacer"></span><button type="button" class="btn sm danger" data-remove="${esc(d.path)}" data-title="${esc(d.title)}">Remove</button>`;
+  }
+
+
+  // ----- search: titles to add (TMDB, MusicBrainz) and their releases -----
+  const add = { q: '', gen: 0, kind: 'all', titles: [], albums: [], err: '' };
+  const rgImg = rg => /^[0-9a-f-]{36}$/.test(rg || '') ? `<img src="/api/library-view/cover?rg=${rg}" loading="lazy" alt="" onerror="this.remove()">` : '';
+  const tmdbImg = p => /^\/[A-Za-z0-9]{8,40}\.(jpg|png)$/.test(p || '') ? `<img src="/api/library-view/tmdb-image?path=${encodeURIComponent(p)}" loading="lazy" alt="" onerror="this.remove()">` : '';
+  // ----- search swarm: stations and pipes, drawn as SVG -----
+  const curve = (x1, y1, x2, y2) => { const m = (x1 + x2) / 2; return `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}`; };
+  const pipeW = n => Math.min(1 + Math.sqrt(Math.max(n, 0)) * 0.9, 12).toFixed(1);
+  const swPipe = (d, state, w, cls) => state === 'run'
+    ? `<path class="sw-track" d="${d}"/><path class="sw-packets" d="${d}"/>`
+    : `<path class="sw-pipe${state === 'err' ? ' err' : ''}${cls ? ' ' + cls : ''}" d="${d}" style="stroke-width:${w}"/>`;
+  const swStation = (x, y, state) => `<circle class="sw-st${state !== 'run' ? ' on' : ''}" cx="${x}" cy="${y}" r="7"/>`
+    + (state === 'run' ? `<circle class="sw-halo" cx="${x}" cy="${y}" r="11"/>` : '')
+    + (state === 'hub' ? '' : `<circle class="sw-dot${state === 'err' ? ' err' : ''}" cx="${x}" cy="${y}" r="4"/>`);
+  const swText = (x, y, t, cls, anchor) => `<text x="${x}" y="${y}"${cls ? ` class="${cls}"` : ''}${anchor ? ` text-anchor="${anchor}"` : ''}>${esc(t)}</text>`;
+  const clock = t0 => { const s = Math.floor((Date.now() - t0) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+  // Indexers -> Release Selection -> what passes and what it keeps out.
+  function releaseGraph(v, passed, t, override, music) {
+    const W = 432, H = 120, gx = 200, gy = 60, ox = 330;
+    const src = music ? [['Prowlarr', 'prowlarr', 60]] : [['Prowlarr', 'prowlarr', 30], ['Torrentio', 'torrentio', 90]];
+    let svg = `<svg class="sw" viewBox="0 0 ${W} ${H}" role="img" aria-label="Release search">`;
+    for (const [label, key, y] of src) {
+      const n = v ? (v.raw_by || {})[key] : undefined;
+      const st = !v ? 'run' : v.raw_by && n === undefined ? 'err' : 'ok';
+      svg += swPipe(curve(14, y, gx - 9, gy), st, n !== undefined ? pipeW(n) : 1.5) + swStation(6, y, st)
+        + swText(22, y === 90 ? 108 : y - 18, n !== undefined ? `${label} · ${num(n)}` : st === 'err' ? `${label} · failed` : label, st === 'run' ? 'dim' : '');
+    }
+    svg += swStation(gx, gy, v ? 'ok' : 'hub') + swText(gx, gy + 24, music ? 'Music rules' : override ? 'Filters overridden' : 'Release Selection', '', 'middle');
+    if (v) {
+      const out = v.raw ? v.raw - passed : 0;
+      svg += swPipe(curve(gx + 8, gy, ox - 8, 36), 'ok', pipeW(passed)) + swText(ox, 39.5, `${num(passed)} pass`, 'ink');
+      if (out > 0) svg += swPipe(curve(gx + 8, gy, ox - 8, 96), 'ok', pipeW(out), 'out') + swText(ox, 99.5, `${num(out)} kept out`, 'dim');
+    }
+    return svg + '</svg>';
+  }
+
+  // held is set from the server, which checks the whole library (films by IMDb id).
+  const inLibrary = t => !!t.held;
+  let addAbort = null;
+  async function searchAdd(q) {
+    const g = ++add.gen;
+    addAbort?.abort();
+    addAbort = new AbortController();
+    const signal = addAbort.signal, ask = (url, body) => getJSON(url, { method: 'POST', signal, headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    add.q = q; add.titles = []; add.albums = []; add.err = ''; add.busy = q.length >= 3; add.albumsAll = false;
+    add.srcs = [{ name: 'TMDB films', n: null }, { name: 'TMDB series', n: null }, { name: 'MusicBrainz', n: null }];
+    if (q.length < 3) { renderAdd(); return; }
+    add.t0 = Date.now();
+    renderAdd();
+    const tick = setInterval(() => {
+      if (g !== add.gen || !add.busy) { clearInterval(tick); return; }
+      renderSrcs();
+    }, 1000);
+    // Each source reports as it answers: its lamp fills with the count.
+    const track = (i, pr, count) => pr.then(v => { if (g === add.gen) { add.srcs[i].n = count(v); renderSrcs(); } return v; },
+      e => { if (g === add.gen) { add.srcs[i].n = -1; renderSrcs(); } throw e; });
+    const tries = await Promise.allSettled([
+      track(0, ask('/api/library/resolve-title', { query: q, type: 'movie' }), v => v.results.length),
+      track(1, ask('/api/library/resolve-title', { query: q, type: 'tv' }), v => v.results.length),
+      track(2, ask('/api/library/resolve-album', { query: q }), v => (v.albums || []).length),
+    ]);
+    if (g !== add.gen) return;
+    const [mv, tv, al] = tries;
+    const titles = [];
+    if (mv.status === 'fulfilled') titles.push(...mv.value.results.map(t => Object.assign(t, { kind: 'movie' })));
+    if (tv.status === 'fulfilled') titles.push(...tv.value.results.map(t => Object.assign(t, { kind: 'tv' })));
+    const shows = titles.filter(t => t.kind === 'tv');
+    try {
+      const pr = await ask('/api/library-view/present', { imdb: titles.filter(t => t.kind === 'movie' && t.imdb).map(t => t.imdb), shows: shows.map(t => ({ name: t.title, year: t.year || 0 })) });
+      if (g !== add.gen) return;
+      titles.forEach(t => { if (t.kind === 'movie') t.held = pr.imdb.includes(t.imdb); });
+      pr.shows.forEach(i => { shows[i].held = true; });
+    } catch (e) { if (g !== add.gen) return; }
+    add.titles = titles;
+    if (al.status === 'fulfilled') add.albums = (al.value.albums || []).filter(a => !a.present);
+    const failed = tries.filter(t => t.status === 'rejected').map(t => t.reason.message);
+    add.err = failed.length ? 'Not searched: ' + failed.join(' · ') : '';
+    add.albumWarn = al.status === 'fulfilled' ? al.value.warning || '' : '';
+    add.busy = false;
+    renderAdd();
+  }
+  function renderAdd() {
+    const sec = $('sec-add');
+    if (add.q.length < 3) { sec.hidden = true; return; }
+    const titles = add.titles.filter(t => !inLibrary(t) && (add.kind === 'all' || add.kind === t.kind));
+    const albums = add.kind === 'all' || add.kind === 'album' ? add.albums : [];
+    sec.hidden = false;
+    $('add-srcs').hidden = !add.busy;
+    if (add.busy) {
+      $('add-n').textContent = '';
+      renderSrcs();
+      const inLib = ['films', 'shows', 'albums'].reduce((n, k) => n + (state.lists[k]?.total || 0), 0);
+      $('counts').textContent = `Results for “${add.q}”: ${num(inLib)} in your library, searching for more to add.`;
+      $('add-titles').hidden = true;
+      $('add-titles').innerHTML = '';
+      $('add-albums').innerHTML = ''; add.shown = []; add.shownAlbums = [];
+      $('add-note').textContent = '';
+      return;
+    }
+    $('add-n').textContent = num(titles.length + albums.length);
+    $('add-titles').hidden = !titles.length;
+    $('add-titles').innerHTML = titles.map((t, i) => `<button type="button" class="film add-card" data-add="${i}">
+        <span class="poster t${i % 4}">${tmdbImg(t.poster)}</span>
+        <span class="ti" title="${esc(t.title)}">${esc(t.title)}</span>
+        <span class="kind"><span class="chip-tag">${t.kind === 'movie' ? 'Film' : 'Series'}</span>${esc(t.year || '')}</span></button>`).join('');
+    add.shown = titles;
+    const albumsShown = add.albumsAll ? albums : albums.slice(0, 8);
+    const warn = (add.kind === 'all' || add.kind === 'album') && add.albumWarn ? `<p class="note err-text" style="grid-column: 1 / -1; margin: 4px 0">${esc(add.albumWarn)}</p>` : '';
+    $('add-albums').innerHTML = !albums.length ? (warn ? `<span class="sub-label">Albums · MusicBrainz</span>${warn}` : '') : `<span class="sub-label">Albums · MusicBrainz</span>${warn}` + albumsShown.map((a, i) => `<button type="button" class="album" data-add-album="${i}"><span class="cv">${rgImg(a.rg_id)}</span>
+        <div class="na"><span class="al"><span>${esc(a.title)}</span></span><span class="ar">${esc(a.artist)}</span></div><span class="mo">${esc(a.year || '')}</span></button>`).join('')
+      + (albums.length > albumsShown.length ? `<button type="button" class="btn sm ghost more" id="add-albums-more">Show ${num(albums.length - albumsShown.length)} more</button>` : '');
+    $('add-albums-more')?.addEventListener('click', () => { add.albumsAll = true; renderAdd(); });
+    add.shownAlbums = albums;
+    const empty = !titles.length && !albums.length;
+    $('add-note').textContent = empty ? (add.err || `Nothing to add for “${add.q}”.`)
+      : (add.err ? add.err + ' · ' : '') + "Titles already in the library are not repeated here. Choosing one searches the indexers the way the sync does: films and series with your Release Selection profile, albums with the music sync's rules (lossless only, seeder floor, size cap).";
+    const inLib = ['films', 'shows', 'albums'].reduce((n, k) => n + (state.lists[k]?.total || 0), 0);
+    $('counts').textContent = `Results for “${add.q}”: ${num(inLib)} in your library, ${num(titles.length + albums.length)} more to add.`;
+  }
+  const peerSpin = '<span class="peer-spin" aria-hidden="true">' + Array.from({ length: 8 }, (_, i) =>
+    `<i style="transform: rotate(${i * 45}deg) translate(10.5px); animation-delay: ${(i * 0.12 - 0.96).toFixed(2)}s"></i>`).join('') + '</span>';
+  function renderSrcs() {
+    if (!add.busy) return;
+    if (!$('add-clock')) $('add-srcs').innerHTML = `<div class="add-loading" role="status">${peerSpin}<span class="small" id="add-clock"></span></div>`;
+    $('add-clock').textContent = `Searching TMDB and MusicBrainz · ${clock(add.t0)}`;
+  }
+  $('add-kind').addEventListener('click', e => {
+    const b = e.target.closest('button[data-kind]');
+    if (!b) return;
+    add.kind = b.dataset.kind;
+    $('add-kind').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+    renderAdd();
+  });
+
+  // A search or an add runs as a job: poll it while the drawer still shows it.
+  let running = null; // the search job the drawer is waiting on
+  const cancelJob = id => post(`/api/library/jobs/${encodeURIComponent(id)}/cancel`).catch(() => { });
+  async function pollJob(id, alive) {
+    for (;;) {
+      const j = await getJSON(`/api/library/jobs/${encodeURIComponent(id)}?wait=20`);
+      if (j.status !== 'running') return j;
+      if (!alive()) { cancelJob(id); return j; } // nobody is waiting for it any more
+    }
+  }
+  // runSearch starts a search job and waits for it; a job started for a drawer that has moved
+  // on is cancelled at once, so it does not hold a slot or an indexer.
+  async function runSearch(url, body, alive) {
+    const { job_id } = await post(url, body);
+    if (!alive()) { cancelJob(job_id); return null; }
+    running = job_id;
+    try { return await pollJob(job_id, alive); }
+    finally { if (running === job_id) running = null; }
+  }
+  function dropSearch() {
+    if (running) { cancelJob(running); running = null; }
+  }
+  const relTags = n => {
+    const t = [], u = n.toUpperCase();
+    if (/2160P|\b4K\b|UHD/.test(u)) t.push('2160p'); else if (/1080P/.test(u)) t.push('1080p'); else if (/720P/.test(u)) t.push('720p');
+    if (/\bDV\b|DOVI|DOLBY.?VISION/.test(u)) t.push('DV');
+    if (/HDR10\+|HDR/.test(u)) t.push('HDR');
+    if (/REMUX/.test(u)) t.push('REMUX');
+    if (/ATMOS/.test(u)) t.push('Atmos');
+    if (/FLAC/.test(u)) t.push('FLAC');
+    return t;
+  };
+  function releaseRows(list, best, showAll, fmt) {
+    const shown = showAll ? list : list.slice(0, 3);
+    return shown.map((c, i) => `<div class="rel${i === 0 && best ? ' best' : ''}">
+        <div class="rt"><span class="rn" title="${esc(c.name)}">${esc(c.name)}</span><button type="button" class="btn sm${i === 0 && best ? ' primary' : ''}" data-pick="${esc(c.hash)}">Add</button></div>
+        <div class="rm">${fmt.tags(c).map(x => `<span class="chip-tag">${esc(x)}</span>`).join('')}${(fmt.out ? fmt.out(c) : []).map(x => `<span class="chip-tag out">${esc(x)}</span>`).join('')}<span class="spacer"></span><span class="rs">${esc(fmt.meta(c))}</span></div>
+        ${i === 0 && best ? `<span class="bestl">${fmt.best || 'Best for your profile'}</span>` : ''}</div>`).join('');
+  }
+  async function openAdd(t, from) {
+    const mine = openDrawer('Add', from);
+    const seasonsBox = t.kind === 'tv' ? '<div class="seg sm" id="add-seasons" role="group" aria-label="Season"><span class="small faint">Reading seasons…</span></div>' : '';
+    $('drawer-body').innerHTML = `
+      <div class="top"><span class="poster t3">${tmdbImg(t.poster)}</span><div class="tx">
+        <h2 class="h2">${esc(t.title)}</h2>
+        <span class="small faint">${esc(join(t.year, t.kind === 'movie' ? 'film' : 'series'))}</span>${seasonsBox}</div></div>
+      <hr class="divider">
+      <div class="rels" id="rels"></div>
+      <p class="note">Searched with your Release Selection profile (Prowlarr + Torrentio, same gates and score as the sync). Slow indexers can take a few minutes. Add writes the stub and asks the media server to rescan.</p>`;
+    if (t.kind === 'movie') { searchReleases(t, null, mine); return; }
+    let seasons = [];
+    try { seasons = (await getJSON('/api/library-view/tmdb-show?id=' + t.tmdb_id)).seasons || []; } catch (_) { }
+    if (mine !== opening) return;
+    const pick = seasons.length ? seasons[seasons.length - 1] : null;
+    const box = $('add-seasons');
+    box.innerHTML = seasons.map(n => `<button type="button" data-season="${n}"${n === pick ? ' class="active"' : ''}>S${String(n).padStart(2, '0')}</button>`).join('');
+    box.onclick = e => {
+      const b = e.target.closest('button[data-season]');
+      if (!b) return;
+      box.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+      searchReleases(t, Number(b.dataset.season), mine);
+    };
+    searchReleases(t, pick, mine);
+  }
+  // While a release search runs: a lamp, the time it has taken, outlines of the rows to come.
+  function relLoading(box, alive, music) {
+    const t0 = Date.now();
+    box.innerHTML = `<div class="rels-head"><span class="label ink">Releases</span><span class="mono faint small" id="rel-clock">searching · 0:00</span></div>${releaseGraph(null, 0, null, false, music)}`;
+    const tick = setInterval(() => {
+      const c = $('rel-clock');
+      if (!alive() || !c) { clearInterval(tick); return; }
+      c.textContent = `searching · ${clock(t0)}`;
+    }, 1000);
+  }
+  // The profile's gates, read once: an overridden search says which one each release misses.
+  let profileP = null;
+  const profile = () => profileP ||= getJSON('/api/config').then(c => c.quality_scoring || {}).catch(() => ({}));
+  const OVERRIDES = {
+    movie: { movies: { min_4k_gb: 0, max_4k_gb: 1000, min_1080p_gb: 0, max_1080p_gb: 1000, min_seeders: 1 } },
+    tv: { tv: { min_seeders: 1, min_seeders_4k: 1 } },
+  };
+  function missed(t, c, q) {
+    const out = [], gb = c.size_gb, w = (t.kind === 'movie' ? q.movies : q.tv) || {};
+    if (t.kind === 'movie') {
+      const [lo, hi] = c.is_4k ? [w.min_4k_gb, w.max_4k_gb] : [w.min_1080p_gb, w.max_1080p_gb];
+      if (lo && gb && gb < lo) out.push(`under ${lo} GB`);
+      if (hi && gb > hi) out.push(`over ${hi} GB`);
+    }
+    const ms = t.kind === 'tv' && c.is_4k ? w.min_seeders_4k : w.min_seeders;
+    if (ms && c.seeders < ms) out.push(`${c.seeders} seeder${c.seeders === 1 ? '' : 's'} · under ${ms}`);
+    return out;
+  }
+  async function searchReleases(t, season, mine, override) {
+    const box = () => mine === opening ? $('rels') : null;
+    const g = ++add.relGen;
+    dropSearch();
+    const alive = () => mine === opening && g === add.relGen;
+    relLoading(box(), alive);
+    let job, q = {};
+    try {
+      const body = t.kind === 'movie' ? { type: 'movie', imdb: t.imdb, title: t.title, year: t.year } : { type: 'tv', imdb: t.imdb, tmdb_id: t.tmdb_id, seasons: season ? [season] : undefined };
+      if (override) body.overrides = OVERRIDES[t.kind];
+      if (!t.imdb) throw new Error('TMDB has no IMDb id for this title: the indexers search by it');
+      [job, q] = await Promise.all([runSearch('/api/library/search', body, alive), override ? profile() : {}]);
+    } catch (e) { if (alive()) box().innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; return; }
+    if (!job || !alive()) return;
+    if (job.status !== 'done') { box().innerHTML = `<p class="note err-text">The search failed: ${esc(job.error || job.status)}</p>`; return; }
+    const v = job.search, list = (v.candidates || []).filter(c => !season || !c.season || c.season === season).sort((a, b) => b.score - a.score);
+    const fmt = {
+      tags: c => [...relTags(c.name), ...(t.kind === 'tv' ? [c.episode ? 'single' : 'pack'] : [])],
+      out: c => override ? missed(t, c, q) : [],
+      best: override ? 'Best score' : null,
+      meta: c => `${c.size_gb.toFixed(1)} GB · ${c.seeders} seeder${c.seeders === 1 ? '' : 's'} · score ${c.score}`,
+    };
+    const what = t.kind === 'movie' ? 'without the size limits and with 1 seeder as the floor' : 'with 1 seeder as the floor (the episode size floor still applies)';
+    const empty = () => {
+      if (!v.complete) return '<p class="note">The search was incomplete: an indexer failed or timed out. Try again later.</p>';
+      if (override) return '<p class="note">Nothing passes even with the filters overridden: the blacklist, the excluded languages or the resolution kept every release out.</p>';
+      if (!v.had_raw) return '<p class="note">The indexers have no release of this title.</p>';
+      return `<p>No release passes your Release Selection profile: the indexers had ${v.raw ? num(v.raw) : 'some'}, kept out by size, seeders or resolution.</p>
+        <div><button type="button" class="btn sm" id="rels-override">Override filters and search</button></div>
+        <p class="note">Searches this title once more ${what}. The blacklist, the excluded languages and the accepted resolutions still apply; your profile is not changed.</p>`;
+    };
+    // Releases the profile kept out: the override stays at hand even when some passed.
+    const keptOut = v.complete && (v.raw ? v.raw > list.length : v.had_raw);
+    const head = all => {
+      // "of N" counts every release the indexers returned, other titles' included: what passed, not what was lost.
+      const found = v.raw && v.complete ? `${num(list.length)} of ${num(v.raw)} pass your profile` : `${num(list.length)} found${keptOut ? ' · some kept out' : ''}`;
+      const n = override ? `${num(list.length)} found · filters overridden` : `${found}${list.length > 3 && !all ? ' · 3 shown' : ''}`;
+      const right = [list.length > 3 && !all ? '<button type="button" class="btn sm ghost" id="rels-all">Show all</button>' : '',
+        override ? '<button type="button" class="btn sm ghost" id="rels-back">Back to profile</button>' : '',
+        !override && list.length && keptOut ? '<button type="button" class="btn sm ghost" id="rels-override">Override filters and search</button>' : ''].join('');
+      return `<div class="rels-head"><span class="label ink">Releases</span><span class="mono faint small">${n}</span><span class="spacer"></span>${right}</div>`;
+    };
+    const draw = all => {
+      box().innerHTML = head(all) + (v.complete && (v.had_raw || list.length) ? releaseGraph(v, list.length, t, override) : '')
+        + (list.length ? releaseRows(list, true, all, fmt) : empty())
+        + (list.length && !v.complete ? '<p class="note">The search was incomplete: an indexer failed or timed out, more may exist.</p>' : '')
+        + (list.length && override ? '<p class="note">Outlined in accent: the filter each release does not meet. Your profile is not changed.</p>' : '');
+      $('rels-all')?.addEventListener('click', () => draw(true));
+      $('rels-override')?.addEventListener('click', () => searchReleases(t, season, mine, true));
+      $('rels-back')?.addEventListener('click', () => searchReleases(t, season, mine, false));
+      box().querySelectorAll('[data-pick]').forEach(b => b.onclick = () => addPicked(b, '/api/library/add-release', { job_id: job.job_id, hash: b.dataset.pick }, t.title));
+    };
+    draw(false);
+  }
+  async function openAddAlbum(a, from) {
+    const mine = openDrawer('Add', from);
+    $('drawer-body').innerHTML = `
+      <div class="top"><span class="album-cover">${rgImg(a.rg_id)}</span><div class="tx">
+        <h2 class="h2">${esc(a.title)}</h2><span class="small faint">${esc(join(a.artist, a.year, 'album'))}</span></div></div>
+      <hr class="divider">
+      <div class="rels" id="rels"></div>
+      <p class="note">Searched with the music sync's rules (Prowlarr, lossless only, seeder floor and size cap from Music discovery). Add files it as the sync would: MusicBrainz track ids, library naming, cue images split per track.</p>`;
+    const alive = () => mine === opening;
+    relLoading($('rels'), alive, true);
+    let job;
+    try {
+      job = await runSearch('/api/library/search-album', { artist: a.artist, album: a.title, rg_id: a.rg_id }, alive);
+    } catch (e) { if (alive()) $('rels').innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; return; }
+    if (!job || !alive()) return;
+    if (job.status !== 'done') { $('rels').innerHTML = `<p class="note err-text">The search failed: ${esc(job.error || job.status)}</p>`; return; }
+    const v = job.album, list = (v.candidates || []).map(c => Object.assign(c, { size_gb: c.size_mb / 1024 }));
+    const fmt = { tags: () => ['FLAC'], meta: c => `${c.size_mb >= 1024 ? (c.size_mb / 1024).toFixed(1) + ' GB' : c.size_mb + ' MB'} · ${c.seeders} seeders` };
+    $('rels').innerHTML = `<div class="rels-head"><span class="label ink">Releases</span><span class="mono faint small">${num(list.length)} found · lossless only</span></div>`
+      + releaseGraph({ complete: true }, list.length, null, false, true)
+      + (v.warning ? `<p class="note err-text">${esc(v.warning)}</p>` : '')
+      + (list.length ? releaseRows(list, true, true, fmt) : '<p class="note">No lossless release passes the music sync\'s rules: an album out only as MP3 cannot be added.</p>');
+    $('rels').querySelectorAll('[data-pick]').forEach(b => b.onclick = () => addPicked(b, '/api/library/add-album', { job_id: job.job_id, hash: b.dataset.pick }, `${a.artist} – ${a.title}`));
+  }
+  async function addPicked(btn, url, body, title) {
+    const all = $('rels').querySelectorAll('[data-pick]');
+    all.forEach(b => b.disabled = true);
+    btn.textContent = 'Adding…';
+    try {
+      const { job_id } = await post(url, body);
+      const j = await pollJob(job_id, () => true);
+      if (j.status !== 'done') throw new Error(j.error || j.status);
+      const files = j.add ? (j.add.files || []).length : j.album_added ? (j.album_added.files || []).length : 0;
+      closeDrawer();
+      banner(true, `${title} added`, j.album_added && j.album_added.already_present ? 'It was already in the library' : `${files} file${files === 1 ? '' : 's'} written · the media server is rescanning`);
+      load(true); searchAdd(add.q);
+    } catch (e) {
+      all.forEach(b => b.disabled = false); btn.textContent = 'Add';
+      banner(false, `Could not add ${title}`, e.message);
+    }
+  }
+  add.relGen = 0;
+  document.addEventListener('click', e => {
+    const c = e.target.closest('[data-add]');
+    if (c) openAdd(add.shown[Number(c.dataset.add)], c);
+    const a = e.target.closest('[data-add-album]');
+    if (a) openAddAlbum(add.shownAlbums[Number(a.dataset.addAlbum)], a);
+  });
+
+  window.TiramisuLibrary = { reload: load, openFilm, openSeries, getJSON, render, state, drawerActions, banner };
+  load(false);
+})();
+</script>
+</body>
+</html>

@@ -123,7 +123,7 @@ func (e *TVGoEngine) persistShowIMDB(entries []metadb.EpisodeEntry, imdbID strin
 		return
 	}
 	for _, ep := range entries {
-		if ep.ShowIMDB == imdbID {
+		if ep.ShowIMDB == imdbID || ep.EpisodeKey == "" {
 			continue
 		}
 		if err := e.db.SetEpisodeShowIMDB(ep.EpisodeKey, imdbID); err != nil {

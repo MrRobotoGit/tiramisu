@@ -392,6 +392,11 @@ func (e *MovieGoEngine) Run(ctx context.Context) error {
 	// candidates. The nominal path saves before the closing phases too: this is the
 	// backstop, not the only write.
 	defer e.saveAllCaches()
+	// Re-read every run: the unlink handler and the Library API add entries while the
+	// process runs, and a release blacklisted since the start must not be picked again.
+	if bl, ok := readBlacklist(e.blacklistFile, e.logger); ok {
+		e.blacklist = bl
+	}
 
 	e.logger.Printf("[MovieSync] Starting discovery...")
 	movies, err := e.discoverMovies(ctx)
@@ -810,12 +815,15 @@ type MovieStream struct {
 // about the search, not about the title.
 type streamSearch struct {
 	HadRaw   bool
+	Raw      int            // distinct releases the indexers returned, before the gates
+	RawBy    map[string]int // releases each source returned (before dedup); absent when it failed
 	Complete bool
 }
 
 func (e *MovieGoEngine) getMovieStreams(ctx context.Context, imdbID, title string, year int) ([]MovieStream, streamSearch, error) {
 	var streams []prowlarr.Stream
 	prowlarrOK, torrentioOK := false, false
+	rawBy := map[string]int{}
 
 	if e.prowlarr != nil {
 		// Releases listed without a hash keep it empty: only the one the loop picks is
@@ -835,6 +843,7 @@ func (e *MovieGoEngine) getMovieStreams(ctx context.Context, imdbID, title strin
 				e.logger.Printf("[MovieSync] Prowlarr answered partially for %s: search is not conclusive", imdbID)
 			}
 			prowlarrOK = complete
+			rawBy["prowlarr"] = len(ps)
 			streams = append(streams, ps...)
 		}
 	} else {
@@ -846,6 +855,7 @@ func (e *MovieGoEngine) getMovieStreams(ctx context.Context, imdbID, title strin
 		e.logger.Printf("[MovieSync] Torrentio search failed: %v", err)
 	} else {
 		torrentioOK = true
+		rawBy["torrentio"] = len(tioStreams)
 		for _, s := range tioStreams {
 			streams = append(streams, prowlarr.Stream{
 				Name:     s.Name,
@@ -863,6 +873,8 @@ func (e *MovieGoEngine) getMovieStreams(ctx context.Context, imdbID, title strin
 	streams = dedupStreamsByHash(streams)
 	return e.filterMovieStreams(streams), streamSearch{
 		HadRaw:   len(streams) > 0,
+		Raw:      len(streams),
+		RawBy:    rawBy,
 		Complete: prowlarrOK && torrentioOK,
 	}, nil
 }

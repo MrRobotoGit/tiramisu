@@ -294,3 +294,12 @@ func (tr *Remover) removeTorrent(hash string) (bool, error) {
 	tr.deps.ClearNegative(hash)
 	return true, nil
 }
+
+// BlacklistHash keeps one release out without blacklisting its title: the show or film stays
+// wanted, another release of it may come. Safe on a nil Remover.
+func (tr *Remover) BlacklistHash(hash string) error {
+	if tr == nil {
+		return fmt.Errorf("the torrent remover is not running")
+	}
+	return tr.AddToBlacklist(hash, "")
+}
