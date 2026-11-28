@@ -75,6 +75,7 @@ type pages struct {
 	mu     sync.Mutex
 	person map[int]personEntry
 	artist map[string]artistEntry
+	raw    map[string]rawEntry // TMDB recommendations
 	deezer *musicimport.Deezer
 }
 
@@ -151,14 +152,7 @@ func (v *View) Person(ctx context.Context, p *posters, pg *pages, id int) (*Pers
 	out := &PersonPage{ID: e.p.ID, Name: e.p.Name, KnownFor: e.p.KnownFor, Place: e.p.PlaceOfBirth,
 		Bio: e.p.Biography, Born: yearStr(e.p.Birthday), Died: yearStr(e.p.Deathday),
 		InLibrary: []HeldTitle{}, ToAdd: []CreditRow{}}
-	films := map[string][]Film{} // folded title -> films held under it
-	for _, f := range idx.all {
-		films[foldName(f.Title)] = append(films[foldName(f.Title)], f)
-	}
-	shows := map[string][]*seriesData{}
-	for _, sd := range idx.series {
-		shows[foldName(sd.Name)] = append(shows[foldName(sd.Name)], sd)
-	}
+	films, shows := heldByName(idx)
 	role := func(c credited) string { return strings.Join(c.roles, ", ") }
 	for _, c := range e.credits {
 		if held, ok := holds(c, films, shows); ok {

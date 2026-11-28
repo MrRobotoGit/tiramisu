@@ -135,6 +135,26 @@ func Register(mux *http.ServeMux, d Deps) *View {
 			writeJSON(w, http.StatusOK, page)
 		}
 	})
+	// A held title's TMDB recommendations: ?imdb= for a film, ?show= (folder key) for a series.
+	mux.HandleFunc("GET /api/library-view/more", func(w http.ResponseWriter, r *http.Request) {
+		if p == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "TMDB is not configured"})
+			return
+		}
+		q := r.URL.Query()
+		page, err := v.More(r.Context(), p, pg, q.Get("imdb"), q.Get("show"))
+		switch {
+		case errors.Is(err, errUnknownTitle):
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such title"})
+		case errors.Is(err, errNoKey):
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "no TMDB key configured"})
+		case err != nil:
+			v.d.Logf("[Library] more like %s%s: %s", q.Get("imdb"), q.Get("show"), redact(err))
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "TMDB did not answer; try again in a moment"})
+		default:
+			writeJSON(w, http.StatusOK, page)
+		}
+	})
 	// An artist's page: the albums held and the related artists held too.
 	mux.HandleFunc("GET /api/library-view/artist", func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimSpace(r.URL.Query().Get("name"))

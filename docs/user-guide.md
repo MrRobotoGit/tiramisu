@@ -407,6 +407,9 @@ http://<your-pi-ip>:9080/library
   then what it does not (the TMDB filmography, or the MusicBrainz discography and the
   related artists you already have). A title you do not hold opens its card in the Add
   panel; **‹** goes back.
+- **More like this.** At the foot of a film's or series' panel, TMDB's recommendations:
+  the ones you hold first, then the others, each opening its card. How good they are
+  depends on TMDB: excellent for widely seen titles, thin for niche ones.
 
 ### Search and add
 

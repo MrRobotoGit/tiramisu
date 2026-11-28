@@ -820,3 +820,21 @@ func (d *TVDetail) RuntimeMinutes() int {
 	}
 	return m
 }
+
+// Recommendations returns what TMDB recommends after a film ("movie") or a show ("tv"): the
+// titles its users watch together, first page, each marked with its media type.
+func (c *Client) Recommendations(ctx context.Context, kind string, id int) ([]PersonCredit, error) {
+	if kind != "movie" && kind != "tv" {
+		return nil, fmt.Errorf("kind must be movie or tv, got %q", kind)
+	}
+	var out struct {
+		Results []PersonCredit `json:"results"`
+	}
+	if err := c.getJSON(ctx, fmt.Sprintf("%s/%s/%d/recommendations?api_key=%s&page=1", baseURL, kind, id, c.apiKey), 4<<20, &out); err != nil {
+		return nil, err
+	}
+	for i := range out.Results {
+		out.Results[i].MediaType = kind
+	}
+	return out.Results, nil
+}

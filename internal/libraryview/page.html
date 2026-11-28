@@ -120,6 +120,8 @@
 .drawer .crow .t { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .drawer .crow .t span:first-child { font-weight: 500; }
 .drawer .crow .t span:last-child { font-size: 11px; color: var(--ink3); }
+.drawer .more-like { display: flex; flex-direction: column; gap: 10px; }
+.drawer .more-like > .label { margin-top: 4px; }
 .drawer .rel-names { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .drawer .plot { margin: 2px 0 0; font-size: 11px; line-height: 1.45; color: var(--ink2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
 .err-text { color: var(--accent-ink); }
@@ -584,8 +586,10 @@
       </div>
       <hr class="divider">
       <div class="acts" id="drawer-acts"></div>
-      <p class="note">Playback stays on the native player: files reach it untouched, Dolby Vision included.</p>`;
+      <p class="note">Playback stays on the native player: files reach it untouched, Dolby Vision included.</p>
+      <div id="more"></div>`;
     drawerActions(d, $('drawer-acts'));
+    if (d.imdb) loadMore('imdb=' + encodeURIComponent(d.imdb), mine);
   }
   document.addEventListener('click', e => {
     const card = e.target.closest('.film[data-path]');
@@ -656,7 +660,9 @@
       </div>
       <p class="note">Find missing episodes searches this series now, only the seasons with holes. Replace release blacklists the releases on disk and searches every season again; an episode is swapped only when a new release is found. The TV sync runs both, never alongside itself.</p>
       <div class="acts2"><div class="row">${d.open_url ? `<a class="btn sm primary" href="${esc(d.open_url)}" target="_blank" rel="noopener"><span class="ico">↗</span>Open in ${esc(d.open_in)}</a>` : ''}<span class="spacer"></span>
-          <button type="button" class="btn sm danger" data-series-act="remove" data-key="${esc(d.key)}" data-title="${esc(d.name)}">Remove</button></div></div>`;
+          <button type="button" class="btn sm danger" data-series-act="remove" data-key="${esc(d.key)}" data-title="${esc(d.name)}">Remove</button></div></div>
+      <div id="more"></div>`;
+    loadMore('show=' + encodeURIComponent(key), mine);
   }
 
   fetch('/api/health').then(r => r.ok ? r.json() : null).then(h => {
@@ -1192,6 +1198,24 @@
       follow(() => h.kind === 'film' ? openFilm(h.path) : openSeries(h.key));
     });
     body.querySelectorAll('[data-credit]').forEach(b => b.onclick = () => addCredit(b, d.to_add[Number(b.dataset.credit)]));
+  }
+  // "More like this" at the foot of a film's or series' drawer, loaded after the rest.
+  async function loadMore(query, mine) {
+    let d;
+    try { d = await getJSON('/api/library-view/more?' + query); } catch { return; } // a bonus: no error box
+    const box = $('more');
+    if (mine !== opening || !box || (!d.in_library.length && !d.to_add.length)) return;
+    const held = d.in_library.slice(0, 4).map((h, i) => `<button type="button" data-more-held="${i}"><span class="poster t${i % 4}">${h.kind === 'film' ? posterImg(h.imdb) : showArt(h.key)}</span>
+        <span class="nm">${esc(h.title)}</span><span class="sub">${esc(h.year || '')}</span></button>`).join('');
+    const rows = d.to_add.map((c, i) => crow(c.title, join(c.year, kindTxt[c.kind]), `data-more="${i}"`, tmdbImg(c.poster), true));
+    box.innerHTML = `<hr class="divider"><div class="more-like"><div class="sec-head"><span class="label ink">More like this</span><span class="n">TMDB</span></div>
+      ${held ? `<span class="label">In your library</span><div class="held">${held}</div>` : ''}
+      ${rows.length ? `<span class="label">Not in your library</span>${moreRows(rows, 4, 'more-rest')}` : ''}</div>`;
+    box.querySelectorAll('[data-more-held]').forEach(b => b.onclick = () => {
+      const h = d.in_library[Number(b.dataset.moreHeld)];
+      follow(() => h.kind === 'film' ? openFilm(h.path) : openSeries(h.key));
+    });
+    box.querySelectorAll('[data-more]').forEach(b => b.onclick = () => addCredit(b, d.to_add[Number(b.dataset.more)]));
   }
   // A credit carries TMDB's id, not the IMDb id the search needs: resolve-title finds it.
   async function addCredit(btn, c) {
