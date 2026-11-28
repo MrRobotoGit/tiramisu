@@ -12,7 +12,7 @@
 .lv-head { display: flex; align-items: flex-end; gap: 24px; }
 .lv-head .text { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
 .lv-head p { margin: 0; color: var(--ink2); }
-.lv-head p.att { color: var(--accent-ink); }
+#att-line { margin: 0 0 -12px; color: var(--accent-ink); }
 .legend { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .rd { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 10px; color: var(--ink3); white-space: nowrap; }
 .rd .lamp, .lv .lamp { width: 7px; height: 7px; flex-basis: 7px; }
@@ -111,7 +111,6 @@
 .input.lg { height: 48px; padding: 0 16px; gap: 12px; color: var(--ink3); cursor: text; }
 .input.lg input { font-size: 15px; color: var(--ink); }
 .input.lg .kbd { font-family: var(--mono); font-size: 10px; color: var(--ink3); border: 1px solid var(--hair2); border-radius: 3px; padding: 0 4px; }
-.topbar .title-sm, .topbar .lv-sm { display: none; }
 .show .nm span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .show .nm { min-width: 0; }
 .issue { padding: 10px 0; }
@@ -191,16 +190,9 @@
 }
 @media (max-width: 900px) {
   .content { gap: 28px; }
-  .lv-top .h1 { display: none; }
   .input.lg { height: 44px; }
   .input.lg input { font-size: 14px; }
   .input.lg .kbd { display: none; }
-  .topbar .lv-menu-l { display: none; }
-  .topbar { padding: 0 8px 0 16px; }
-  .topbar .lv-sm { display: inline-flex; }
-  .topbar .title-sm { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 500; }
-  .topbar .title-sm .grille { grid-template-columns: repeat(3, 3.2px); gap: 1.2px; }
-  .topbar .title-sm .grille i { width: 3.2px; height: 3.2px; }
   #film-sort { display: none !important; }
   .lv-head .legend { margin-top: 4px; }
   .lv-head { flex-direction: column; align-items: flex-start; gap: 12px; }
@@ -224,55 +216,13 @@
 </head>
 <body class="lv">
 <div class="app">
-  <aside class="rail" aria-label="Navigation">
-    <a class="brand" href="/dashboard">
-      <span class="grille" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-      <span><span class="word">tiramisu</span><br><span class="sub">unified engine</span></span>
-    </a>
-    <nav class="nav">
-      <span class="label">Monitor</span>
-      <a href="/dashboard"><span class="num">◉</span>Dashboard</a>
-      <a href="/library" class="active"><span class="num">◧</span>Library</a>
-    </nav>
-    <nav class="nav">
-      <span class="label">Settings</span>
-      <a href="/control#streaming"><span class="num">01</span>Streaming &amp; FUSE</a>
-      <a href="/control#network"><span class="num">02</span>Network &amp; VPN</a>
-      <a href="/control#sources"><span class="num">03</span>Sources &amp; Media</a>
-      <a href="/control#engine"><span class="num">04</span>Tentacle</a>
-      <a href="/control#release"><span class="num">05</span>Release Selection</a>
-      <a href="/control#scheduler"><span class="num">06</span>Scheduler</a>
-      <a href="/control#access"><span class="num">07</span>Access</a>
-      <a href="/control#history"><span class="num">08</span>History</a>
-      <a href="/control#friends"><span class="num">09</span>Friends</a>
-    </nav>
-    <nav class="nav">
-      <span class="label">Reference</span>
-      <a href="/api-docs"><span class="num">{}</span>API</a>
-    </nav>
-    <div class="rail-foot">
-      <span class="mono faint small" id="rail-version">—</span>
-      <a class="row" id="rail-update" hidden href="https://github.com/MrRobotoGit/tiramisu/releases/latest" target="_blank" rel="noopener"><span class="chip-tag">Update</span><span class="txt small"></span></a>
-      <hr>
-      <div class="row">
-        <div class="seg sm" role="group" aria-label="Theme">
-          <button type="button" data-theme-choice="light" onclick="TiramisuUI.setTheme('light')">Light</button>
-          <button type="button" data-theme-choice="dark" onclick="TiramisuUI.setTheme('dark')">Dark</button>
-          <button type="button" data-theme-choice="auto" onclick="TiramisuUI.setTheme('auto')">Auto</button>
-        </div>
-      </div>
-      <a href="https://github.com/sponsors/MrRobotoGit" target="_blank" rel="noopener">♥&nbsp; Support the project</a>
-      <a href="https://github.com/MrRobotoGit/tiramisu" target="_blank" rel="noopener">★&nbsp; Star on GitHub <span class="chip-tag" id="rail-stars" hidden></span></a>
-    </div>
-  </aside>
+  <!--tiramisu:rail-->
 
   <div class="main">
     <header class="topbar">
-      <button type="button" class="btn sm menu-btn lv-menu-l" onclick="TiramisuUI.toggleRail(true)" aria-label="Open navigation">≡</button>
-      <span class="title-sm"><span class="grille" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>Library</span>
+      <!--tiramisu:menu-btn-->
       <span class="crumb hide-sm">Monitor &nbsp;/&nbsp; Library</span>
       <span class="spacer"></span>
-      <button type="button" class="btn sm lv-sm" onclick="TiramisuUI.toggleRail(true)" aria-label="Open navigation">≡</button>
     </header>
 
     <div class="content">
@@ -285,7 +235,6 @@
       <div class="lv-head">
         <div class="text">
           <p id="counts">Reading the library…</p>
-          <p class="att" id="att-line" hidden></p>
         </div>
         <div class="legend" aria-label="Start readiness">
           <span class="rd"><span class="lamp"></span>starts instantly</span>
@@ -293,12 +242,6 @@
           <span class="rd dead"><span class="lamp err"></span>no peers</span>
         </div>
       </div>
-
-      <section class="sec" id="sec-issues" hidden>
-        <div class="sec-head"><span class="label ink">Needs attention</span><span class="n" id="issues-n"></span></div>
-        <div id="issues"></div>
-        <button type="button" class="btn sm ghost more" id="issues-more" hidden></button>
-      </section>
 
       <div class="sec-group" id="lib-group" hidden><span class="label ink">In your library</span><span class="n" id="lib-n"></span></div>
       <section class="sec">
@@ -342,6 +285,13 @@
         <div class="films" id="add-titles"></div>
         <div class="add-albums" id="add-albums"></div>
         <p class="note small faint" id="add-note">Titles already in the library are not repeated here. Choosing one searches the indexers the way the sync does: films and series with your Release Selection profile, albums with the music sync's rules (lossless only, seeder floor, size cap).</p>
+      </section>
+
+      <p class="att" id="att-line" hidden></p>
+      <section class="sec" id="sec-issues" hidden>
+        <div class="sec-head"><span class="label ink">Needs attention</span><span class="n" id="issues-n"></span></div>
+        <div id="issues"></div>
+        <button type="button" class="btn sm ghost more" id="issues-more" hidden></button>
       </section>
     </div>
   </div>

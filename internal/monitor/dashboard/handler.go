@@ -15,10 +15,13 @@ import (
 
 	"tiramisu/internal/monitor/collector"
 	"tiramisu/internal/monitor/logtail"
+	"tiramisu/internal/webui"
 )
 
 //go:embed dashboard.html
-var dashboardHTML []byte
+var dashboardSrc string
+
+var dashboardHTML = []byte(webui.WithRail(dashboardSrc, "dashboard"))
 
 // Handler serves the dashboard and API endpoints.
 type Handler struct {

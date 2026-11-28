@@ -224,52 +224,12 @@
 <body>
 <div class="app">
   <!-- ============ RAIL ============ -->
-  <aside class="rail" aria-label="Navigation">
-    <a class="brand" href="/dashboard">
-      <span class="grille" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-      <span><span class="word">tiramisu</span><br><span class="sub">unified engine</span></span>
-    </a>
-    <nav class="nav">
-      <span class="label">Monitor</span>
-      <a href="/dashboard" class="active"><span class="num">◉</span>Dashboard</a>
-      <a href="/library"><span class="num">◧</span>Library</a>
-    </nav>
-    <nav class="nav">
-      <span class="label">Settings</span>
-      <a href="/control#streaming"><span class="num">01</span>Streaming &amp; FUSE</a>
-      <a href="/control#network"><span class="num">02</span>Network &amp; VPN</a>
-      <a href="/control#sources"><span class="num">03</span>Sources &amp; Media</a>
-      <a href="/control#engine"><span class="num">04</span>Tentacle</a>
-      <a href="/control#release"><span class="num">05</span>Release Selection</a>
-      <a href="/control#scheduler"><span class="num">06</span>Scheduler</a>
-      <a href="/control#access"><span class="num">07</span>Access</a>
-      <a href="/control#history"><span class="num">08</span>History</a>
-      <a href="/control#friends"><span class="num">09</span>Friends</a>
-    </nav>
-    <nav class="nav">
-      <span class="label">Reference</span>
-      <a href="/api-docs"><span class="num">{}</span>API</a>
-    </nav>
-    <div class="rail-foot">
-      <span class="mono faint small" id="rail-version">—</span>
-      <a class="row" id="rail-update" hidden href="https://github.com/MrRobotoGit/tiramisu/releases/latest" target="_blank" rel="noopener"><span class="chip-tag">Update</span><span class="txt small"></span></a>
-      <hr>
-      <div class="row">
-                    <div class="seg sm" role="group" aria-label="Theme">
-          <button type="button" data-theme-choice="light" onclick="TiramisuUI.setTheme('light')">Light</button>
-          <button type="button" data-theme-choice="dark" onclick="TiramisuUI.setTheme('dark')">Dark</button>
-          <button type="button" data-theme-choice="auto" onclick="TiramisuUI.setTheme('auto')">Auto</button>
-        </div>
-      </div>
-      <a href="https://github.com/sponsors/MrRobotoGit" target="_blank" rel="noopener">♥&nbsp; Support the project</a>
-      <a href="https://github.com/MrRobotoGit/tiramisu" target="_blank" rel="noopener">★&nbsp; Star on GitHub <span class="chip-tag" id="rail-stars" hidden></span></a>
-    </div>
-  </aside>
+  <!--tiramisu:rail-->
 
   <!-- ============ MAIN ============ -->
   <div class="main">
     <header class="topbar">
-      <button type="button" class="btn sm menu-btn" onclick="TiramisuUI.toggleRail(true)" aria-label="Open navigation">≡</button>
+      <!--tiramisu:menu-btn-->
       <span class="crumb hide-sm">Monitor &nbsp;/&nbsp; Overview</span>
       <span class="scope hide-sm" style="margin-left:16px"><span class="lamp run" id="live-lamp"></span><span class="small faint" id="live-txt">Live · refresh 2.5 s</span></span>
       <span class="spacer"></span>

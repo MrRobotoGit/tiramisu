@@ -6,6 +6,8 @@ import (
 	"html/template"
 	"net/http"
 	"strings"
+
+	"tiramisu/internal/webui"
 )
 
 //go:embed page.html
@@ -14,7 +16,7 @@ var pageHTML string
 var page = template.Must(template.New("api").Funcs(template.FuncMap{
 	"lower": strings.ToLower,
 	"inc":   func(i int) int { return i + 1 },
-}).Parse(pageHTML))
+}).Parse(webui.WithRail(pageHTML, "api")))
 
 type view struct {
 	Origin      string

@@ -68,7 +68,7 @@ import (
 )
 
 //go:embed settings.html
-var settingsHTML []byte
+var settingsHTML string
 
 // checkHardwareSupport warns when the CPU sits below the Raspberry Pi 4's effective floor.
 // On amd64 that means AVX2: any x86_64 CPU without it (everything before ~2013, Haswell/
@@ -526,7 +526,7 @@ func Run(version string) {
 
 	http.HandleFunc("/control", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		w.Write(settingsHTML)
+		w.Write([]byte(webui.WithRail(settingsHTML, "control")))
 	})
 
 	var configMu sync.Mutex // one save at a time: each one patches the config the last one stored

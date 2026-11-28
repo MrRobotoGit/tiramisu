@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"tiramisu/internal/webui"
 )
 
 var (
@@ -17,7 +19,9 @@ var (
 )
 
 //go:embed page.html
-var pageHTML []byte
+var pageSrc string
+
+var pageHTML = []byte(webui.WithRail(pageSrc, "library"))
 
 // Register mounts the page at GET /library and its UI-only JSON under /api/library-view/.
 func Register(mux *http.ServeMux, d Deps) *View {

@@ -355,53 +355,12 @@
 <body>
     <div class="app mode-simple" id="app">
         <!-- ============ RAIL ============ -->
-        <aside class="rail" aria-label="Navigation">
-            <a class="brand" href="/dashboard">
-                <span class="grille" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-                <span><span class="word">tiramisu</span><br><span class="sub">unified engine</span></span>
-            </a>
-            <div id="rail-search-slot" class="rail-search"></div>
-            <nav class="nav">
-                <span class="label">Monitor</span>
-                <a href="/dashboard"><span class="num">◉</span>Dashboard</a>
-                <a href="/library"><span class="num">◧</span>Library</a>
-            </nav>
-            <nav class="nav" id="settings-nav">
-                <span class="label">Settings</span>
-                <a href="#streaming" data-sec="sec-streaming"><span class="num">01</span>Streaming &amp; FUSE<span class="dirty"></span></a>
-                <a href="#network" data-sec="sec-network"><span class="num">02</span>Network &amp; VPN<span class="dirty"></span></a>
-                <a href="#sources" data-sec="sec-sources"><span class="num">03</span>Sources &amp; Media<span class="dirty"></span></a>
-                <a href="#engine" data-sec="sec-engine"><span class="num">04</span>Tentacle<span class="dirty"></span></a>
-                <a href="#release" data-sec="sec-release"><span class="num">05</span>Release Selection<span class="dirty"></span></a>
-                <a href="#scheduler" data-sec="sec-scheduler"><span class="num">06</span>Scheduler<span class="dirty"></span></a>
-                <a href="#access" data-sec="sec-access"><span class="num">07</span>Access</a>
-                <a href="#history" data-sec="sec-history"><span class="num">08</span>History<span class="dirty"></span></a>
-                <a href="#friends" data-sec="sec-friends"><span class="num">09</span>Friends<span class="dirty"></span></a>
-            </nav>
-            <nav class="nav">
-                <span class="label">Reference</span>
-                <a href="/api-docs"><span class="num">{}</span>API</a>
-            </nav>
-            <div class="rail-foot">
-                <span class="mono faint small" id="rail-version">—</span>
-                <a class="row" id="rail-update" hidden href="https://github.com/MrRobotoGit/tiramisu/releases/latest" target="_blank" rel="noopener"><span class="chip-tag">Update</span><span class="txt small"></span></a>
-                <hr>
-                <div class="row">
-                    <div class="seg sm" role="group" aria-label="Theme">
-                        <button type="button" data-theme-choice="light" onclick="TiramisuUI.setTheme('light')">Light</button>
-                        <button type="button" data-theme-choice="dark" onclick="TiramisuUI.setTheme('dark')">Dark</button>
-                        <button type="button" data-theme-choice="auto" onclick="TiramisuUI.setTheme('auto')">Auto</button>
-                    </div>
-                </div>
-                <a href="https://github.com/sponsors/MrRobotoGit" target="_blank" rel="noopener">♥&nbsp; Support the project</a>
-                <a href="https://github.com/MrRobotoGit/tiramisu" target="_blank" rel="noopener">★&nbsp; Star on GitHub <span class="chip-tag" id="rail-stars" hidden></span></a>
-            </div>
-        </aside>
+        <!--tiramisu:rail-->
 
         <!-- ============ MAIN ============ -->
         <div class="main">
             <header class="topbar">
-                <button type="button" class="btn sm menu-btn" onclick="TiramisuUI.toggleRail(true)" aria-label="Open navigation">≡</button>
+                <!--tiramisu:menu-btn-->
                 <span class="crumb hide-sm">Control Panel &nbsp;/&nbsp; <span id="crumb-sec">Streaming &amp; FUSE</span></span>
                 <span class="spacer"></span>
                 <div class="search" id="setting-search-box">

@@ -1,0 +1,42 @@
+<aside class="rail" aria-label="Navigation">
+  <a class="brand" href="/dashboard">
+    <span class="grille" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <span><span class="word">tiramisu</span><br><span class="sub">unified engine</span></span>
+  </a>
+  {{- if .Settings}}
+  <div id="rail-search-slot" class="rail-search"></div>
+  {{- end}}
+  <nav class="nav">
+    <span class="label">Monitor</span>
+    <a href="/dashboard"{{if eq .Active "dashboard"}} class="active"{{end}}><span class="num">◉</span>Dashboard</a>
+    <a href="/library"{{if eq .Active "library"}} class="active"{{end}}><span class="num">◧</span>Library</a>
+  </nav>
+  <nav class="nav"{{if .Settings}} id="settings-nav"{{end}}>
+    <span class="label">Settings</span>
+    {{- range .Sections}}
+    {{- if $.Settings}}
+    <a href="#{{.ID}}" data-sec="sec-{{.ID}}"><span class="num">{{.Num}}</span>{{.Name}}{{if .Dirty}}<span class="dirty"></span>{{end}}</a>
+    {{- else}}
+    <a href="/control#{{.ID}}"><span class="num">{{.Num}}</span>{{.Name}}</a>
+    {{- end}}
+    {{- end}}
+  </nav>
+  <nav class="nav">
+    <span class="label">Reference</span>
+    <a href="/api-docs"{{if eq .Active "api"}} class="active"{{end}}><span class="num">{}</span>API</a>
+  </nav>
+  <div class="rail-foot">
+    <span class="mono faint small" id="rail-version">—</span>
+    <a class="row" id="rail-update" hidden href="https://github.com/MrRobotoGit/tiramisu/releases/latest" target="_blank" rel="noopener"><span class="chip-tag">Update</span><span class="txt small"></span></a>
+    <hr>
+    <div class="row">
+      <div class="seg sm" role="group" aria-label="Theme">
+        <button type="button" data-theme-choice="light" onclick="TiramisuUI.setTheme('light')">Light</button>
+        <button type="button" data-theme-choice="dark" onclick="TiramisuUI.setTheme('dark')">Dark</button>
+        <button type="button" data-theme-choice="auto" onclick="TiramisuUI.setTheme('auto')">Auto</button>
+      </div>
+    </div>
+    <a href="https://github.com/sponsors/MrRobotoGit" target="_blank" rel="noopener">♥&nbsp; Support the project</a>
+    <a href="https://github.com/MrRobotoGit/tiramisu" target="_blank" rel="noopener">★&nbsp; Star on GitHub <span class="chip-tag" id="rail-stars" hidden></span></a>
+  </div>
+</aside>
