@@ -17,6 +17,7 @@ func (s *server) mountREST(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/library/search-album", restTool(s.searchAlbum, http.StatusAccepted))
 	mux.HandleFunc("POST /api/library/add-release", restTool(s.addRelease, http.StatusAccepted))
 	mux.HandleFunc("POST /api/library/add-album", restTool(s.addAlbum, http.StatusAccepted))
+	mux.HandleFunc("POST /api/library/split-pack", restTool(s.splitPack, http.StatusAccepted))
 	mux.HandleFunc("GET /api/library/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
 		res, out, _ := s.getJob(r.Context(), nil, JobInput{JobID: r.PathValue("id"), WaitSeconds: wait})

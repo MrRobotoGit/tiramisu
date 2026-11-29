@@ -46,7 +46,7 @@ var Common = []Status{
 // MCPTools are the tools /mcp registers, in the order the page lists them.
 var MCPTools = []string{
 	"resolve_title", "search_releases", "get_job", "cancel_job", "add_release",
-	"resolve_album", "search_album", "add_album", "inspect_torrent", "add_audio",
+	"resolve_album", "search_album", "add_album", "split_album_pack", "inspect_torrent", "add_audio",
 	"list_library", "list_gaps", "remove_entries", "check_consistency",
 	"find_missing_episodes", "replace_show_releases", "remove_show",
 }
@@ -321,6 +321,19 @@ var Groups = []Group{
 			Response: "{\"job_id\": \"0b7d93e1c2a4f566\"}",
 			OK:       202,
 			Errors:   []Status{{400, "the search is still running or failed, the hash is not one of its candidates"}, {503, "20 jobs already running"}},
+		},
+		{
+			Method: "POST", Path: "/api/library/split-pack", Summary: "Refile a discography filed as one album",
+			Desc: "For a torrent of several albums, one folder each, that was filed under a single album: each album goes to its own folder with its MusicBrainz release group and track ids (an album MusicBrainz does not know keeps its folder name and no ids). " +
+				"Only the albums the library already holds part of are moved, the rest of the discography stays out. The torrent's tracks are removed and filed again; an album whose add fails is put back at its old paths. Starts a job; its pack lists the albums. MCP: split_album_pack.",
+			ParamsIn: "body",
+			Params: []Param{
+				{"hash", "string", true, "The torrent, as the add-album conflict names it"},
+			},
+			Example:  "curl -X POST -H 'Authorization: Bearer tmr_…' -H 'Content-Type: application/json' \\\n  -d '{\"hash\":\"72eebd73a8c6ea38da6f4c25f4a657477cf98fe9\"}' {{ORIGIN}}/api/library/split-pack",
+			Response: "{\"job_id\": \"5a1c0e9d7b3f2468\"}",
+			OK:       202,
+			Errors:   []Status{{400, "hash is not a 40-character info hash"}, {503, "20 jobs already running"}},
 		},
 		{
 			Method: "POST", Path: "/api/library/series/{action}", Summary: "Find missing episodes, replace or remove a show",

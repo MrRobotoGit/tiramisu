@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -291,6 +292,11 @@ func studioOrSoundtrack(secondary []string) bool {
 	return true
 }
 
+func (b *realBackend) SplitPack(ctx context.Context, hash string) (musicimport.PackSplit, error) {
+	return musicimport.SplitPack(ctx, b.musicLibrary(), b.brainz, hash,
+		musicimport.IDStyleForPlayer(b.config().MediaServerType), b.musicLogf())
+}
+
 func (b *realBackend) AddAlbum(ctx context.Context, artist, album, rgID string, cand musicimport.Candidate) (musicimport.AddResult, error) {
 	c := b.config()
 	if !c.Prowlarr.Enabled {
@@ -357,6 +363,10 @@ type albumJob struct {
 	Warning             string
 }
 
+type SplitPackInput struct {
+	Hash string `json:"hash" jsonschema:"the torrent filed as one album, as the add_album conflict names it"`
+}
+
 type AddAlbumInput struct {
 	JobID string `json:"job_id" jsonschema:"the search_album job"`
 	Hash  string `json:"hash" jsonschema:"the chosen candidate"`
@@ -371,6 +381,10 @@ func (s *server) registerMusic(srv *sdk.Server) {
 		Name:        "search_album",
 		Description: "Start the music sync's own search for one album: Prowlarr, lossless only (FLAC), seeder floor and size cap from music_discovery. An album released only as MP3 returns no candidate. Returns a job_id.",
 	}, s.searchAlbum)
+	sdk.AddTool(srv, &sdk.Tool{
+		Name:        "split_album_pack",
+		Description: "Refile a torrent of several albums (a discography) that was filed as one album: each album goes to its own folder with its MusicBrainz ids. Use it when add_album fails with an audio projection source conflict naming that torrent. Returns a job_id; the job's pack lists the albums.",
+	}, s.splitPack)
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "add_album",
 		Description: "File the album release the user chose, exactly as the music sync would: MusicBrainz track ids, library naming, cue images split per track. Returns a job_id.",
@@ -543,3 +557,31 @@ func albumView(aj *albumJob) *AlbumSearchView {
 	}
 	return v
 }
+
+func (s *server) splitPack(_ context.Context, _ *sdk.CallToolRequest, in SplitPackInput) (*sdk.CallToolResult, JobStarted, error) {
+	hash := strings.ToLower(strings.TrimSpace(in.Hash))
+	if !reHexHash.MatchString(hash) {
+		return errResult(fmt.Errorf("hash is a 40-character info hash")), JobStarted{}, nil
+	}
+	if _, busy := splitting.LoadOrStore(hash, true); busy {
+		return errResult(fmt.Errorf("release %s is already being split", hash)), JobStarted{}, nil
+	}
+	job, err := s.jobs.Start("split_album_pack", func(ctx context.Context) (any, error) {
+		defer splitting.Delete(hash)
+		res, err := s.deps.Backend.SplitPack(ctx, hash)
+		if err != nil {
+			return nil, err
+		}
+		return &res, nil
+	})
+	if err != nil {
+		splitting.Delete(hash)
+		return errResult(err), JobStarted{}, nil
+	}
+	return nil, JobStarted{JobID: job.ID}, nil
+}
+
+// splitting holds the hashes a split runs on: two at once would remove each other's adds.
+var splitting sync.Map
+
+var reHexHash = regexp.MustCompile(`^[0-9a-f]{40}$`)

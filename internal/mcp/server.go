@@ -54,6 +54,8 @@ type Backend interface {
 	// from an answer that is still worth showing.
 	SearchAlbums(ctx context.Context, text string) ([]musicimport.ArtistReleaseGroup, string, error)
 	AddAlbum(ctx context.Context, artist, album, rgID string, c musicimport.Candidate) (musicimport.AddResult, error)
+	// SplitPack refiles a torrent of several albums filed as one, each album in its folder.
+	SplitPack(ctx context.Context, hash string) (musicimport.PackSplit, error)
 }
 
 type Deps struct {
@@ -142,6 +144,7 @@ Rules:
 - Video: resolve_title, then search_releases, then poll get_job until done, then add_release.
 - Music: resolve_album (an artist alone lists the discography, with present=true for albums already in the library), then search_album per album, get_job, then add_album. Only lossless releases are offered: an album available only as MP3 cannot be added, say so.
 - A search_album warning means rg_id may name another album: tell the user and resolve_album again before add_album.
+- add_album failing with "audio projection source conflict: <hash>:..." means that torrent, a discography, was filed earlier as one album: offer split_album_pack with that hash, which files each album in its own folder.
 - inspect_torrent and add_audio are for a torrent the user names, and for audiobooks, which have no search.
 - Present the candidates and wait for the user's choice before add_release, even when there is only one. One line each: name, size, seeders.
 - complete=false means the search did not finish (an indexer failed or timed out). Say "the search was incomplete", never "nothing exists".

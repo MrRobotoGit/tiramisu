@@ -310,27 +310,12 @@ func applyFiles(ctx context.Context, library libraryWriter, artist, title string
 	if err != nil {
 		return AddResult{}, fmt.Errorf("inspect %s: %w", candidate.Hash, err)
 	}
-	adds := make([]AddFile, 0, len(files))
-	for _, file := range files {
-		if !strings.HasSuffix(strings.ToLower(file.SourcePath), ".flac") {
-			continue
-		}
-		// An album image is filed track by track, cut by its cue sheet.
-		if len(file.CueTracks) > 1 {
-			adds = append(adds, cueTrackAdds(artist, title, candidate.Hash, file, group, tracks, idStyle)...)
-			continue
-		}
-		externalID := group.ID
-		if track, ok := matchTrack(file.SourcePath, tracks); ok {
-			externalID = trackIDForStyle(track, group.ID, idStyle)
-		}
-		adds = append(adds, AddFile{
-			SourcePath:          file.SourcePath,
-			Path:                VirtualPath(artist, title, candidate.Hash, file.SourcePath),
-			ExternalID:          externalID,
-			ExternalIDNamespace: "musicbrainz",
-		})
+	files, root, err := selectAlbum(files, artist, title)
+	if err != nil {
+		releaseUnfiled(ctx, library, candidate.Hash)
+		return AddResult{}, err
 	}
+	adds := albumAdds(artist, title, candidate.Hash, files, root, group, tracks, idStyle)
 	if len(adds) == 0 {
 		releaseUnfiled(ctx, library, candidate.Hash)
 		return AddResult{}, fmt.Errorf("no FLAC file in %s", candidate.Title)
@@ -344,6 +329,39 @@ func applyFiles(ctx context.Context, library libraryWriter, artist, title string
 		return AddResult{}, fmt.Errorf("add %s: %w", candidate.Title, err)
 	}
 	return result, nil
+}
+
+// albumAdds is the projections of an album's lossless files, under artist/title. root is
+// the album's folder in a torrent of several albums ("" for a single album): the paths
+// start below it.
+func albumAdds(artist, title, hash string, files []SourceFile, root string, group ReleaseGroup, tracks []ReleaseTrack, idStyle string) []AddFile {
+	adds := make([]AddFile, 0, len(files))
+	for _, file := range files {
+		if !strings.HasSuffix(strings.ToLower(file.SourcePath), ".flac") {
+			continue
+		}
+		shown := file
+		shown.SourcePath = underRoot(file.SourcePath, root)
+		// An album image is filed track by track, cut by its cue sheet.
+		if len(file.CueTracks) > 1 {
+			for _, a := range cueTrackAdds(artist, title, hash, shown, group, tracks, idStyle) {
+				a.SourcePath = file.SourcePath
+				adds = append(adds, a)
+			}
+			continue
+		}
+		externalID := group.ID
+		if track, ok := matchTrack(shown.SourcePath, tracks); ok {
+			externalID = trackIDForStyle(track, group.ID, idStyle)
+		}
+		adds = append(adds, AddFile{
+			SourcePath:          file.SourcePath,
+			Path:                VirtualPath(artist, title, hash, shown.SourcePath),
+			ExternalID:          externalID,
+			ExternalIDNamespace: "musicbrainz",
+		})
+	}
+	return adds
 }
 
 // cueTrackAdds files each cue track of an image as its own projection. The track is
