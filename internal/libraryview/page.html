@@ -97,6 +97,10 @@
 .drawer .top { display: flex; gap: 16px; align-items: flex-start; }
 .drawer .top .poster { width: 96px; flex: 0 0 96px; }
 .drawer .top .tx { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* The seasons sit under the cover and the text, full width; many scroll sideways in their box. */
+#add-seasons { margin-top: 16px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+#add-seasons::-webkit-scrollbar { display: none; }
+#add-seasons button { flex: 1 0 auto; white-space: nowrap; }
 .drawer .h2 { font-size: 20px; font-weight: 300; margin: 0; }
 .drawer .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .facts { display: flex; flex-direction: column; }
@@ -960,12 +964,13 @@
   async function openAdd(t, from) {
     const mine = openDrawer('Add', from);
     here = { label: t.title, open: () => openAdd(t) };
-    const seasonsBox = t.kind === 'tv' ? '<div class="seg sm" id="add-seasons" role="group" aria-label="Season"><span class="small faint">Reading seasons…</span></div>' : '';
+    const seasonsBox = t.kind === 'tv' ? '<div class="seg sm full" id="add-seasons" role="group" aria-label="Season"><span class="small faint">Reading seasons…</span></div>' : '';
     $('drawer-body').innerHTML = `
       <div class="top"><span class="poster t3">${tmdbImg(t.poster)}</span><div class="tx">
         <h2 class="h2">${esc(t.title)}</h2>
-        <span class="small faint" id="add-sub">${esc(join(t.year, t.kind === 'movie' ? 'film' : 'series'))}</span>${seasonsBox}
+        <span class="small faint" id="add-sub">${esc(join(t.year, t.kind === 'movie' ? 'film' : 'series'))}</span>
         ${t.overview ? `<p class="plot">${esc(t.overview)}</p>` : ''}<span class="small faint" id="add-cast" hidden></span></div></div>
+      ${seasonsBox}
       <hr class="divider">
       <div class="rels" id="rels"></div>
       <p class="note">Searched with your Release Selection profile (Prowlarr + Torrentio, same gates and score as the sync). Slow indexers can take a few minutes. Add writes the stub and asks the media server to rescan.</p>`;
@@ -984,6 +989,7 @@
     const pick = seasons.length ? seasons[seasons.length - 1] : null;
     const box = $('add-seasons');
     box.innerHTML = seasons.map(n => `<button type="button" data-season="${n}"${n === pick ? ' class="active"' : ''}>S${String(n).padStart(2, '0')}</button>`).join('');
+    box.scrollLeft = box.scrollWidth; // the latest season, picked by default, is the last one
     box.onclick = e => {
       const b = e.target.closest('button[data-season]');
       if (!b) return;
@@ -1113,8 +1119,33 @@
       load(true); searchAdd(add.q);
     } catch (e) {
       all.forEach(b => b.disabled = false); btn.textContent = 'Add';
-      feedback(btn, 'err', `Could not add ${title}`, e.message);
+      const fb = feedback(btn, 'err', `Could not add ${title}`, e.message);
+      // A discography filed as one album holds this album's tracks: refile it album by album.
+      const m = /audio projection source conflict: ([0-9a-f]{40}):\d+ is already projected/.exec(e.message || '');
+      if (m && url === '/api/library/add-album') fixPack(fb, btn, m[1], title);
     }
+  }
+  function fixPack(fb, btn, hash, title) {
+    $('drawer').querySelectorAll('.fix-pack').forEach(n => n.remove());
+    const row = document.createElement('div');
+    row.className = 'rels-more fix-pack';
+    row.innerHTML = '<button type="button" class="btn sm">Fix it</button><p class="note">This release was filed earlier as a single album although it holds several. Fix it files each album in its own folder with its MusicBrainz ids; the media server rescans them.</p>';
+    fb.after(row);
+    const fix = row.querySelector('button');
+    fix.onclick = async () => {
+      const done = pending(fix, 'Fixing…');
+      try {
+        const { job_id } = await post('/api/library/split-pack', { hash });
+        const j = await pollJob(job_id, () => true);
+        if (j.status !== 'done') throw new Error(j.error || j.status);
+        const albums = (j.pack && j.pack.albums) || [];
+        const bad = albums.filter(a => a.error);
+        row.remove();
+        feedback(btn, bad.length ? 'err' : 'ok', bad.length ? `${albums.length - bad.length} of ${albums.length} albums refiled` : `${albums.length} albums refiled`,
+          albums.map(a => a.error ? `${a.title}: ${a.error}` : `${a.title} · ${a.tracks} tracks`).join(' · '));
+        load(true); searchAdd(add.q);
+      } catch (e) { done(); feedback(btn, 'err', `Could not fix ${title}`, e.message); }
+    };
   }
   add.relGen = 0;
   document.addEventListener('click', e => {
