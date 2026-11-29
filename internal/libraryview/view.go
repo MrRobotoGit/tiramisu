@@ -149,6 +149,7 @@ type Issue struct {
 	Why    string `json:"why"`
 	Path   string `json:"path,omitempty"`
 	Action string `json:"action,omitempty"`
+	IMDB   string `json:"imdb,omitempty"` // dead film: its poster
 
 	updated int64
 }
@@ -376,7 +377,7 @@ func (v *View) build() (*Overview, *index, error) {
 		fl := failures[strings.ToLower(f.Hash)]
 		ov.Issues = append(ov.Issues, Issue{Kind: "dead", Title: f.Title, Sub: join(f.Year, first(f.Tags), gb(f.Size)),
 			Why:  fmt.Sprintf("No peers: %d failed checks since %s", fl.Count, time.Unix(fl.First, 0).Format("2 Jan")),
-			Path: f.Path, Action: "movies"})
+			Path: f.Path, Action: "movies", IMDB: f.IMDB})
 	}
 
 	// Series

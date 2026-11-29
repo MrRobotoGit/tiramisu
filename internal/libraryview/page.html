@@ -24,8 +24,15 @@
 .empty-row { color: var(--ink3); padding: 6px 0; }
 .more { align-self: flex-start; }
 /* needs attention */
-.issue { display: grid; grid-template-columns: 260px minmax(0, 1fr) auto; gap: 20px; align-items: center; padding: 6px 0; }
-.issue .what { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+#issues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; align-items: start; }
+/* Two columns: the reason sits under the title; actions on the right. */
+.issue { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 4px; align-items: center; padding: 6px 0; }
+.issue .what { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.issue .tx { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.issue .ic { flex: 0 0 32px; width: 32px; height: 48px; display: flex; align-items: center; }
+.issue .ic > span { display: block; width: 32px; height: 100%; border: 1px solid var(--hair); border-radius: 2px; background: var(--well); overflow: hidden; }
+.issue .ic > span.sq { height: 32px; }
+.issue .ic img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .issue .t { display: flex; align-items: center; gap: 6px; font-weight: 500; }
 .issue .sub { font-family: var(--mono); font-size: 10px; color: var(--ink3); }
 .issue .why { color: var(--ink2); font-size: 11px; }
@@ -230,7 +237,9 @@
   .input.lg { height: 44px; }
   .input.lg input { font-size: 14px; }
   .input.lg .kbd { display: none; }
-  #film-sort { display: none !important; }
+  /* Sort on one wide row under the heading, like .seg.full in the system. */
+  #film-sort { display: flex; flex: 1 0 100%; }
+  #film-sort button { flex: 1; justify-content: center; text-align: center; }
   .lv-head .legend { margin-top: 4px; }
   .lv-head { flex-direction: column; align-items: flex-start; gap: 12px; }
   .lv-head .h1 { display: none; }
@@ -238,8 +247,9 @@
   .lv-head #counts { color: var(--ink); }
   .sec-head { flex-wrap: wrap; row-gap: 10px; }
   .sec-head .label { white-space: nowrap; }
+  #issues { grid-template-columns: 1fr; }
   .issue { grid-template-columns: 1fr; gap: 8px; }
-  .issue .acts { justify-content: flex-start; }
+  .issue .acts { justify-content: flex-start; padding-left: 44px; }
   .films { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
   .show { align-items: flex-start; }
   .show .sbody { grid-template-columns: 1fr; gap: 8px; }
@@ -366,7 +376,7 @@
   const lampCls = r => r === 'instant' ? 'lamp' : r === 'dead' ? 'lamp err' : 'lamp off';
   const readyTxt = r => r === 'instant' ? 'starts instantly' : r === 'dead' ? 'no peers' : 'cold start';
   const phone = () => matchMedia('(max-width: 900px)').matches;
-  const firstN = { films: () => phone() ? 3 : 8, shows: () => phone() ? 3 : 6, albums: () => phone() ? 3 : 5, issues: () => phone() ? 3 : 6 };
+  const firstN = { films: () => phone() ? 3 : 8, shows: () => phone() ? 3 : 6, albums: () => phone() ? 3 : 8, issues: () => phone() ? 3 : 8 };
   const titles = { films: 'Films', shows: 'Series', albums: 'Music' };
   const recentTitles = { films: 'Films · recently added', shows: 'Series · recently updated', albums: 'Music · recently added' };
   const sortTitles = { az: 'A–Z', size: 'by size', quality: 'by quality' };
@@ -400,22 +410,25 @@
       <span class="ar"><button type="button" class="lk" data-artist="${esc(a.artist)}">${esc(a.artist)}</button>${a.failing ? ` · <span class="bad">${a.failing} failing</span>` : ''}</span></div>
       <span class="mo">${esc(a.year)}</span><span class="mo fm">${esc(a.format)}</span></div>`;
   const rows = { films: filmCard, shows: showRow, albums: albumRow };
+  // Thumbnail: album cover (square), series art or a dead film's poster; posterImg is '' without an IMDb id.
+  function issueWhat(i) {
+    const art = i.kind === 'failing' ? `<span class="sq">${coverImg({ artist: i.sub, album: i.title })}</span>`
+      : `<span>${i.action === 'series' ? showArt(i.path) : posterImg(i.imdb)}</span>`;
+    return `<div class="what"><span class="ic">${art}</span><span class="tx"><span class="t"><span class="lamp err"></span>${esc(i.title)}</span><span class="sub">${esc(i.sub)}</span><span class="why">${esc(i.why)}</span></span></div>`;
+  }
   function issueRow(i) {
     if (i.kind === 'failing') {
-      return `<div class="issue" role="button" tabindex="0" data-album="${esc(i.title)}" data-by="${esc(i.sub)}"><div class="what"><span class="t"><span class="lamp err"></span>${esc(i.title)}</span><span class="sub">${esc(i.sub)}</span></div>
-      <span class="why">${esc(i.why)}</span><div class="acts"><span class="open">Open ›</span></div></div>`;
+      return `<div class="issue" role="button" tabindex="0" data-album="${esc(i.title)}" data-by="${esc(i.sub)}">${issueWhat(i)}<div class="acts"><span class="open">Open ›</span></div></div>`;
     }
     if (i.action === 'series') {
-      return `<div class="issue" role="button" tabindex="0" data-series="${esc(i.path)}"><div class="what"><span class="t"><span class="lamp err"></span>${esc(i.title)}</span><span class="sub">${esc(i.sub)}</span></div>
-      <span class="why">${esc(i.why)}</span><div class="acts"><span class="open">Open ›</span></div></div>`;
+      return `<div class="issue" role="button" tabindex="0" data-series="${esc(i.path)}">${issueWhat(i)}<div class="acts"><span class="open">Open ›</span></div></div>`;
     }
     const acts = [];
     if (i.kind === 'dead' && i.path) {
       acts.push(`<button type="button" class="btn sm" data-replace="${esc(i.path)}" data-title="${esc(i.title)}">Replace release</button>`);
       acts.push(`<button type="button" class="btn sm danger" data-remove="${esc(i.path)}" data-title="${esc(i.title)}">Remove</button>`);
     } else if (i.action) acts.push(`<button type="button" class="btn sm" data-run="${esc(i.action)}">Search now</button>`);
-    return `<div class="issue"><div class="what"><span class="t"><span class="lamp err"></span>${esc(i.title)}</span><span class="sub">${esc(i.sub)}</span></div>
-      <span class="why">${esc(i.why)}</span><div class="acts">${acts.join('')}</div></div>`;
+    return `<div class="issue">${issueWhat(i)}<div class="acts">${acts.join('')}</div></div>`;
   }
 
   function render() {
@@ -445,7 +458,7 @@
       const short = phone() && !state.q;
       $(k + '-n').textContent = short ? num(k === 'films' ? items.length : of) : `${num(items.length)} of ${num(of)}`;
       $(k + '-title').textContent = state.q ? titles[k]
-        : short ? phoneTitles[k] : k === 'films' && state.sort !== 'added' ? `Films · ${sortTitles[state.sort]}` : recentTitles[k];
+        : k === 'films' && state.sort !== 'added' ? `Films · ${sortTitles[state.sort]}` : short ? phoneTitles[k] : recentTitles[k];
       $(k + '-more').hidden = items.length >= of;
       // While filtering, a section with no match steps aside so the matches come first.
       $(k).closest('.sec').hidden = !!(state.q && l && l.total === 0);
