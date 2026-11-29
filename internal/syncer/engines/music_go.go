@@ -132,7 +132,7 @@ func (e *MusicSyncEngine) Run(ctx context.Context) error {
 	listenBrainz := musicimport.NewListenBrainz()
 	runner := &musicimport.DiscoverRunner{
 		Media:   server,
-		Brainz:  musicimport.NewMusicBrainz(),
+		Brainz:  musicimport.NewMusicBrainzBackground(),
 		Listen:  listenBrainz,
 		Tags:    listenBrainz,
 		Similar: musicimport.NewDeezer(),

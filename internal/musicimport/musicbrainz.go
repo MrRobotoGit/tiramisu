@@ -48,14 +48,17 @@ type MusicBrainz struct {
 	rate    time.Duration
 	http    *http.Client
 
-	mu     sync.Mutex
-	next   time.Time
-	shared bool
+	mu         sync.Mutex
+	next       time.Time
+	shared     bool
+	background bool // yields the shared pace to interactive requests
 }
 
 var (
 	sharedMu   sync.Mutex
 	sharedNext time.Time
+	// sharedWaiting counts interactive requests queued on the shared pace.
+	sharedWaiting int
 )
 
 func NewMusicBrainz() *MusicBrainz {
@@ -66,6 +69,14 @@ func NewMusicBrainz() *MusicBrainz {
 		http:    &http.Client{Timeout: 30 * time.Second},
 		shared:  true,
 	}
+}
+
+// NewMusicBrainzBackground is a client for work nobody is waiting on (the music sync,
+// library covers): it never books a slot ahead, so a search from the page goes first.
+func NewMusicBrainzBackground() *MusicBrainz {
+	m := NewMusicBrainz()
+	m.background = true
+	return m
 }
 
 // ReleaseDetails follows the release Plex stored to its release group and reads its
@@ -284,6 +295,7 @@ type ArtistReleaseGroup struct {
 	PrimaryType      string
 	SecondaryTypes   []string
 	FirstReleaseDate string
+	DeezerID         int // set on a Deezer search result, which has no release group yet
 }
 
 // RecentReleaseGroups searches the release groups credited to any of the artists whose
@@ -696,6 +708,13 @@ func (m *MusicBrainz) wait(ctx context.Context) error {
 	mu, next := &m.mu, &m.next
 	if m.shared {
 		mu, next = &sharedMu, &sharedNext
+		if m.background {
+			return m.waitBackground(ctx)
+		}
+		sharedMu.Lock()
+		sharedWaiting++
+		sharedMu.Unlock()
+		defer func() { sharedMu.Lock(); sharedWaiting--; sharedMu.Unlock() }()
 	}
 	mu.Lock()
 	now := time.Now()
@@ -717,5 +736,31 @@ func (m *MusicBrainz) wait(ctx context.Context) error {
 		return ctx.Err()
 	case <-timer.C:
 		return nil
+	}
+}
+
+// waitBackground takes the shared pace only when it is free now and no interactive request
+// is queued; otherwise it waits for the next slot and looks again.
+func (m *MusicBrainz) waitBackground(ctx context.Context) error {
+	for {
+		sharedMu.Lock()
+		now := time.Now()
+		if sharedWaiting == 0 && !sharedNext.After(now) {
+			sharedNext = now.Add(m.rate)
+			sharedMu.Unlock()
+			return nil
+		}
+		delay := time.Until(sharedNext)
+		if delay <= 0 || delay > m.rate {
+			delay = m.rate
+		}
+		sharedMu.Unlock()
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
 }

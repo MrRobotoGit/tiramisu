@@ -280,8 +280,8 @@ var Groups = []Group{
 			Errors:   []Status{{400, "the search is still running or failed, the hash is not one of its candidates"}, {409, "the library comes from a friend"}, {503, "20 jobs already running"}},
 		},
 		{
-			Method: "POST", Path: "/api/library/resolve-album", Summary: "Find an album on MusicBrainz",
-			Desc: "With query, a free-text search (studio albums and soundtracks, up to 40): the discography of the artist it names first (studio albums, EPs and soundtracks, newest first), then the albums whose title or artist holds every word; with artist alone, the discography (album types from Music discovery); with artist and album, that album. " +
+			Method: "POST", Path: "/api/library/resolve-album", Summary: "Find an album on Deezer or MusicBrainz",
+			Desc: "With query, a free-text search on Deezer, or on MusicBrainz when Deezer fails (up to 40): the discography of the artist it names first (album types from Music discovery, newest first), then the albums matching the text; a Deezer result carries deezer_id and no rg_id. With artist alone, the discography (album types from Music discovery) from MusicBrainz, or from Deezer when MusicBrainz is busy or does not know the artist; with artist and album, that album. " +
 				"present=true means it is already in the library. MCP: resolve_album.",
 			ParamsIn: "body",
 			Params: []Param{
@@ -302,7 +302,7 @@ var Groups = []Group{
 			Params: []Param{
 				{"artist", "string", true, "From resolve-album"},
 				{"album", "string", true, "From resolve-album"},
-				{"rg_id", "string", true, "MusicBrainz release group, from resolve-album"},
+				{"rg_id", "string", false, "MusicBrainz release group, from resolve-album; omitted for a Deezer result, then looked up on MusicBrainz by artist and album"},
 			},
 			Example:  "curl -X POST -H 'Authorization: Bearer tmr_…' -H 'Content-Type: application/json' \\\n  -d '{\"artist\":\"Hans Zimmer\",\"album\":\"Dune: Part Two\",\"rg_id\":\"8a5d…\"}' {{ORIGIN}}/api/library/search-album",
 			Response: "{\"job_id\": \"71c0e5d2a4b9f318\"}",

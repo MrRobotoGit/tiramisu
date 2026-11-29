@@ -34,6 +34,15 @@ type Deezer struct {
 	next time.Time
 }
 
+// NewDeezerAt is NewDeezer on another API base; "" is Deezer's own.
+func NewDeezerAt(base string) *Deezer {
+	d := NewDeezer()
+	if base != "" {
+		d.baseURL = strings.TrimRight(base, "/")
+	}
+	return d
+}
+
 func NewDeezer() *Deezer {
 	return &Deezer{
 		baseURL: "https://api.deezer.com",

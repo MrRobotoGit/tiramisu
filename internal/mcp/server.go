@@ -94,7 +94,7 @@ func NewServer(deps Deps) *sdk.Server {
 
 func newServer(deps Deps) (*server, *sdk.Server) {
 	if deps.Backend == nil {
-		deps.Backend = &realBackend{config: deps.Config, brainz: musicimport.NewMusicBrainz(), imdb: imdbsuggest.NewClient(), token: deps.InternalToken, mb: mbCache{store: deps.Cache}}
+		deps.Backend = &realBackend{config: deps.Config, brainz: musicimport.NewMusicBrainz(), deezer: musicimport.NewDeezer(), imdb: imdbsuggest.NewClient(), token: deps.InternalToken, mb: mbCache{store: deps.Cache}}
 	}
 	s := &server{deps: deps, jobs: NewJobs(maxJobs, jobTTL, jobTimeout)}
 	if deps.Logger != nil {

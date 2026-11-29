@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -47,8 +48,9 @@ type mbCache struct {
 }
 
 type mbEntry struct {
-	at time.Time
-	v  any
+	at  time.Time
+	v   any
+	ttl time.Duration // 0 = discTTL
 }
 
 // cacheGet answers from memory, then from the store (a restart empties memory).
@@ -56,7 +58,11 @@ func cacheGet[T any](c *mbCache, key string) (T, bool) {
 	c.mu.Lock()
 	e, ok := c.m[key]
 	c.mu.Unlock()
-	if ok && time.Since(e.at) < discTTL {
+	ttl := discTTL
+	if ok && e.ttl > 0 {
+		ttl = e.ttl
+	}
+	if ok && time.Since(e.at) < ttl {
 		if v, ok := e.v.(T); ok {
 			return v, true
 		}
@@ -86,6 +92,16 @@ func (c *mbCache) put(key string, v any) {
 	}
 }
 
+// putBrief keeps v in memory only, for ttl: a stand-in answer, not MusicBrainz's.
+func (c *mbCache) putBrief(key string, v any, ttl time.Duration) {
+	c.mu.Lock()
+	if c.m == nil || len(c.m) > 1000 {
+		c.m = map[string]mbEntry{}
+	}
+	c.m[key] = mbEntry{at: time.Now(), v: v, ttl: ttl}
+	c.mu.Unlock()
+}
+
 func mbKey(parts ...string) string {
 	for i, p := range parts {
 		parts[i] = strings.ToLower(strings.TrimSpace(p))
@@ -93,17 +109,46 @@ func mbKey(parts ...string) string {
 	return strings.Join(parts, "\x00")
 }
 
+// mbDiscographyBudget is how long a discography waits for MusicBrainz before Deezer answers.
+const mbDiscographyBudget = 6 * time.Second
+
+// ArtistAlbums is the artist's discography from MusicBrainz, a day in cache. When MusicBrainz
+// fails, is slow or does not know the artist, Deezer's answers instead: its albums carry no
+// release group, which search_album then looks up on MusicBrainz.
 func (b *realBackend) ArtistAlbums(ctx context.Context, artist string) ([]musicimport.ArtistReleaseGroup, error) {
 	types := b.config().MusicDiscovery.AlbumTypes
 	key := mbKey("artist-albums", artist, strings.Join(types, ","))
 	if v, ok := cacheGet[[]musicimport.ArtistReleaseGroup](&b.mb, key); ok {
 		return v, nil
 	}
-	groups, err := b.artistAlbums(ctx, artist, types)
+	mctx, cancel := context.WithTimeout(ctx, mbDiscographyBudget)
+	groups, err := b.artistAlbums(mctx, artist, types)
+	cancel()
+	if err == nil && len(groups) > 0 {
+		b.mb.put(key, groups)
+		return groups, nil
+	}
+	var derr error
+	if b.deezer != nil && ctx.Err() == nil {
+		var dz []musicimport.ArtistReleaseGroup
+		var found bool
+		dz, found, derr = b.deezer.ArtistDiscography(ctx, artist, types)
+		if derr == nil && found && len(dz) > 0 {
+			if err != nil {
+				musicLog.Printf("discography of %q from Deezer: MusicBrainz %v", artist, err)
+			}
+			// An hour, not a day: MusicBrainz's own answer replaces it once it is back.
+			b.mb.putBrief(key, dz, time.Hour)
+			return dz, nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	b.mb.put(key, groups)
+	// MusicBrainz knows the artist but lists nothing: kept a day only when Deezer agreed.
+	if derr == nil {
+		b.mb.put(key, groups)
+	}
 	return groups, nil
 }
 
@@ -115,7 +160,9 @@ func (b *realBackend) artistAlbums(ctx context.Context, artist string, types []s
 	if !ok {
 		return nil, fmt.Errorf("no MusicBrainz artist named %q", artist)
 	}
-	return b.brainz.ArtistAlbums(ctx, id, types)
+	// One page of the artist's own records, filtered on MusicBrainz: paging through every
+	// release group of a prolific artist (Bob Dylan: over a thousand) outlasts the budget.
+	return b.brainz.ArtistAlbumsPage(ctx, id, types, 100)
 }
 
 type foundGroup struct {
@@ -162,9 +209,23 @@ func (b *realBackend) SearchAlbum(ctx context.Context, artist, album string) ([]
 }
 
 // SearchAlbums puts first the discography of the artist the text names, newest first, then the
-// albums whose title or artist holds every word. A discography MusicBrainz could not give is
-// said in the warning, not hidden behind the title matches.
+// albums matching the text. Deezer answers it at once; MusicBrainz, one request a second and
+// often busy, only when Deezer fails, and then a discography it could not give is said in the
+// warning. Deezer results carry no release group: search_album resolves it.
 func (b *realBackend) SearchAlbums(ctx context.Context, text string) ([]musicimport.ArtistReleaseGroup, string, error) {
+	if b.deezer != nil {
+		groups, err := b.deezer.SearchAlbumsText(ctx, text, b.config().MusicDiscovery.AlbumTypes, 25)
+		if err == nil && len(groups) > 0 {
+			return groups, "", nil
+		}
+		if err != nil {
+			musicLog.Printf("deezer album search %q: %v", text, err)
+		}
+	}
+	return b.searchAlbumsBrainz(ctx, text)
+}
+
+func (b *realBackend) searchAlbumsBrainz(ctx context.Context, text string) ([]musicimport.ArtistReleaseGroup, string, error) {
 	out, warning := b.discography(ctx, text)
 	var more []musicimport.ArtistReleaseGroup
 	key := mbKey("search", text)
@@ -252,6 +313,8 @@ type Album struct {
 	Year    int    `json:"year,omitempty"`
 	Type    string `json:"type,omitempty"`
 	Present bool   `json:"present"`
+	// DeezerID marks a Deezer search result: rg_id is then empty, search_album finds it.
+	DeezerID int `json:"deezer_id,omitempty"`
 }
 
 type AlbumsOutput struct {
@@ -263,7 +326,7 @@ type AlbumsOutput struct {
 type AlbumSearchInput struct {
 	Artist string `json:"artist"`
 	Album  string `json:"album"`
-	RGID   string `json:"rg_id" jsonschema:"from resolve_album"`
+	RGID   string `json:"rg_id,omitempty" jsonschema:"from resolve_album; empty for a Deezer result, then looked up on MusicBrainz"`
 }
 
 type AlbumCandidate struct {
@@ -302,7 +365,7 @@ type AddAlbumInput struct {
 func (s *server) registerMusic(srv *sdk.Server) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "resolve_album",
-		Description: "MusicBrainz identity of an album, or with no album the artist's discography (album types from music_discovery, no live or compilation), or with query a free-text search: the discography of the artist it names first, then albums whose title or artist holds every word. present=true means it is already in the library.",
+		Description: "MusicBrainz identity of an album, or with no album the artist's discography (album types from music_discovery; no live or compilation on MusicBrainz; from Deezer, with deezer_id and no rg_id and possibly compilations, when MusicBrainz is busy), or with query a free-text search (Deezer, MusicBrainz when Deezer fails): the discography of the artist it names first, then the albums matching the text; Deezer results carry deezer_id and no rg_id. present=true means it is already in the library.",
 	}, s.resolveAlbum)
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "search_album",
@@ -335,7 +398,7 @@ func (s *server) resolveAlbum(ctx context.Context, _ *sdk.CallToolRequest, in Al
 			if len(g.SecondaryTypes) > 0 {
 				typ = g.SecondaryTypes[0]
 			}
-			out.Albums = append(out.Albums, Album{RGID: g.ID, Title: g.Title, Artist: g.Artist, Year: yearOf(g.FirstReleaseDate), Type: typ})
+			out.Albums = append(out.Albums, Album{RGID: g.ID, Title: g.Title, Artist: g.Artist, Year: yearOf(g.FirstReleaseDate), Type: typ, DeezerID: g.DeezerID})
 		}
 	case strings.TrimSpace(in.Artist) == "":
 		return errResult(fmt.Errorf("artist or query is required")), out, nil
@@ -356,7 +419,7 @@ func (s *server) resolveAlbum(ctx context.Context, _ *sdk.CallToolRequest, in Al
 			if len(g.SecondaryTypes) > 0 {
 				continue
 			}
-			out.Albums = append(out.Albums, Album{RGID: g.ID, Title: g.Title, Artist: g.Artist, Year: yearOf(g.FirstReleaseDate), Type: g.PrimaryType})
+			out.Albums = append(out.Albums, Album{RGID: g.ID, Title: g.Title, Artist: g.Artist, Year: yearOf(g.FirstReleaseDate), Type: g.PrimaryType, DeezerID: g.DeezerID})
 		}
 		sort.SliceStable(out.Albums, func(i, j int) bool { return out.Albums[i].Year < out.Albums[j].Year })
 	}
@@ -367,18 +430,44 @@ func (s *server) resolveAlbum(ctx context.Context, _ *sdk.CallToolRequest, in Al
 	}
 	for i := range out.Albums {
 		a := &out.Albums[i]
-		a.Present = committed.HasAlbumNamed(a.Artist, a.Title, a.RGID)
+		identity := a.RGID
+		if identity == "" && a.DeezerID != 0 {
+			// No release group: an empty identity would let a bare folder of the same name,
+			// such as the artist's own folder for an eponymous album, pass for this album.
+			identity = "deezer:" + strconv.Itoa(a.DeezerID)
+		}
+		a.Present = committed.HasAlbumNamed(a.Artist, a.Title, identity)
 	}
 	return nil, out, nil
 }
 
 func (s *server) searchAlbum(_ context.Context, _ *sdk.CallToolRequest, in AlbumSearchInput) (*sdk.CallToolResult, JobStarted, error) {
-	if strings.TrimSpace(in.Artist) == "" || strings.TrimSpace(in.Album) == "" || in.RGID == "" {
-		return errResult(fmt.Errorf("artist, album and rg_id are required: resolve_album returns them")), JobStarted{}, nil
+	if strings.TrimSpace(in.Artist) == "" || strings.TrimSpace(in.Album) == "" {
+		return errResult(fmt.Errorf("artist and album are required: resolve_album returns them")), JobStarted{}, nil
 	}
 	job, err := s.jobs.Start("search_album", func(ctx context.Context) (any, error) {
-		warning, err := s.checkReleaseGroup(ctx, in.Artist, in.Album, in.RGID)
-		if err != nil {
+		var warning string
+		var err error
+		if in.RGID == "" {
+			// A Deezer result: the tracklist and ids are MusicBrainz's, so the album must be there.
+			g, ok, ferr := s.deps.Backend.FindAlbum(ctx, in.Artist, in.Album)
+			switch {
+			case ferr != nil:
+				return nil, fmt.Errorf("MusicBrainz could not be reached to identify %s / %s, try again in a moment: %w", in.Artist, in.Album, ferr)
+			case !ok || g.ID == "":
+				return nil, fmt.Errorf("MusicBrainz has no release group for %s / %s, and filing needs its track ids: look for another edition of the album", in.Artist, in.Album)
+			}
+			in.RGID = g.ID
+			if !musicimport.MatchesAlbum(g, in.Artist, in.Album) {
+				warning = fmt.Sprintf("MusicBrainz names it %s / %s: that tracklist would be filed", g.Artist, g.Title)
+			} else if g.Title != "" {
+				// MusicBrainz's spelling names the folder, as the music sync's does.
+				in.Album = g.Title
+				if g.Artist != "" {
+					in.Artist = g.Artist
+				}
+			}
+		} else if warning, err = s.checkReleaseGroup(ctx, in.Artist, in.Album, in.RGID); err != nil {
 			return nil, err
 		}
 		cands, err := s.deps.Backend.SearchAlbum(ctx, in.Artist, in.Album)
