@@ -1181,7 +1181,7 @@
   // ----- people and artists: names are links, their page opens in the same drawer -----
   const kindTxt = { movie: 'film', tv: 'series' };
   // A title not held: the whole row opens its card, the Add drawer (poster, plot, releases).
-  const crow = (title, sub, attrs, img, tall) => `<button type="button" class="crow" ${attrs}>${img === undefined ? '' : `<span class="cv${tall ? ' tall' : ''}">${img}</span>`}<span class="t"><span>${esc(title)}</span><span>${esc(sub)}</span></span><span class="go">Open ›</span></button>`;
+  const crow = (title, sub, attrs, img, tall) => `<button type="button" class="crow" ${attrs}>${img === undefined ? '' : `<span class="cv${tall ? ' tall' : ''}">${img}</span>`}<span class="t"><span>${esc(title)}</span><span>${esc(sub)}</span></span><span class="go">Add ›</span></button>`;
   const moreRows = (rows, n, id) => rows.length <= n ? rows.join('') : rows.slice(0, n).join('') + `<div id="${id}" hidden>${rows.slice(n).join('')}</div><button type="button" class="btn sm ghost more" data-unhide="${id}">Show ${num(rows.length - n)} more</button>`;
   async function openPerson(id, from) {
     const mine = openDrawer('Person', from);
