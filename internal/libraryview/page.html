@@ -39,7 +39,10 @@
 .issue .acts { display: flex; gap: 8px; justify-content: flex-end; }
 /* An action's outcome, under the buttons that started it (drawer, sheet or Needs attention row). */
 /* No lamp: lamps mean start readiness here. An error says it in accent text, as .err-text does. */
-.fb { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 4px; background: var(--well); }
+.fb { display: flex; gap: 10px; padding: 10px 12px; border-radius: 4px; background: var(--well); }
+.fb .lamp { width: 7px; height: 7px; flex: 0 0 7px; align-self: flex-start; margin-top: 6px; }
+.fb.ok .lamp { background: var(--ok); }
+.fb .tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .fb .t { font-weight: 500; }
 .fb .d { font-size: 11px; color: var(--ink2); overflow-wrap: anywhere; }
 .fb.run .t { font-weight: 400; color: var(--ink2); }
@@ -692,7 +695,9 @@
     const el = document.createElement('div');
     el.className = 'fb ' + state;
     el.setAttribute('role', state === 'err' ? 'alert' : 'status');
-    el.innerHTML = '<span class="t"></span><span class="d"></span>';
+    // Green when it worked, orange (accent) when it failed; a running action has no lamp yet.
+    el.innerHTML = (state === 'ok' ? '<span class="lamp" aria-hidden="true"></span>' : state === 'err' ? '<span class="lamp err" aria-hidden="true"></span>' : '')
+      + '<span class="tx"><span class="t"></span><span class="d"></span></span>';
     el.querySelector('.t').textContent = title;
     el.querySelector('.d').textContent = detail || '';
     if (!detail) el.querySelector('.d').remove();
@@ -779,7 +784,7 @@
 
   // ----- search: titles to add (TMDB, MusicBrainz) and their releases -----
   const add = { q: '', gen: 0, kind: 'all', titles: [], albums: [], err: '' };
-  const rgImg = rg => /^[0-9a-f-]{36}$/.test(rg || '') ? `<img src="/api/library-view/cover?rg=${rg}" loading="lazy" alt="" onerror="this.remove()">` : '';
+  const albumImg = a => /^[0-9a-f-]{36}$/.test(a.rg_id || '') ? `<img src="/api/library-view/cover?rg=${a.rg_id}&artist=${encodeURIComponent(a.artist || '')}&album=${encodeURIComponent(a.title || '')}" loading="lazy" alt="" onerror="this.remove()">` : /^[1-9]\d{0,11}$/.test(String(a.deezer_id || '')) ? `<img src="/api/library-view/cover?deezer=${a.deezer_id}" loading="lazy" alt="" onerror="this.remove()">` : '';
   const tmdbImg = p => /^\/[A-Za-z0-9]{8,40}\.(jpg|png)$/.test(p || '') ? `<img src="/api/library-view/tmdb-image?path=${encodeURIComponent(p)}" loading="lazy" alt="" onerror="this.remove()">` : '';
   // ----- search swarm: stations and pipes, drawn as SVG -----
   const curve = (x1, y1, x2, y2) => { const m = (x1 + x2) / 2; return `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}`; };
@@ -804,12 +809,14 @@
       svg += swPipe(curve(14, y, gx - 9, gy), st, n !== undefined ? pipeW(n) : 1.5) + swStation(6, y, st)
         + swText(22, y === 90 ? 108 : y - 18, n !== undefined ? `${label} · ${num(n)}` : st === 'err' ? `${label} · failed` : label, st === 'run' ? 'dim' : '');
     }
-    svg += swStation(gx, gy, v ? 'ok' : 'hub') + swText(gx, gy + 24, music ? 'Music rules' : override ? 'Filters overridden' : 'Release Selection', '', 'middle');
+    // The outgoing pipes go first: the Release Selection node is drawn over them, like the sources over theirs.
     if (v) {
       const out = v.raw ? v.raw - passed : 0;
       svg += swPipe(curve(gx + 8, gy, ox - 8, 36), 'ok', pipeW(passed)) + swText(ox, 39.5, `${num(passed)} pass`, 'ink');
-      if (out > 0) svg += swPipe(curve(gx + 8, gy, ox - 8, 96), 'ok', pipeW(out), 'out') + swText(ox, 99.5, `${num(out)} kept out`, 'dim');
+      // Everything kept out and nothing passing: the kept-out pipe turns accent, the search found only what the profile refuses.
+      if (out > 0) svg += swPipe(curve(gx + 8, gy, ox - 8, 96), passed === 0 ? 'err' : 'ok', pipeW(out), passed === 0 ? '' : 'out') + swText(ox, 99.5, `${num(out)} kept out`, 'dim');
     }
+    svg += swStation(gx, gy, v ? 'ok' : 'hub') + swText(gx, gy + 24, music ? 'Music rules' : override ? 'Filters overridden' : 'Release Selection', '', 'middle');
     return svg + '</svg>';
   }
 
@@ -885,7 +892,7 @@
     add.shown = titles;
     const albumsShown = add.albumsAll ? albums : albums.slice(0, 8);
     const warn = (add.kind === 'all' || add.kind === 'album') && add.albumWarn ? `<p class="note err-text" style="grid-column: 1 / -1; margin: 4px 0">${esc(add.albumWarn)}</p>` : '';
-    $('add-albums').innerHTML = !albums.length ? (warn ? `<span class="sub-label">Albums · MusicBrainz</span>${warn}` : '') : `<span class="sub-label">Albums · MusicBrainz</span>${warn}` + albumsShown.map((a, i) => `<button type="button" class="album" data-add-album="${i}"><span class="cv">${rgImg(a.rg_id)}</span>
+    $('add-albums').innerHTML = !albums.length ? (warn ? `<span class="sub-label">Albums</span>${warn}` : '') : `<span class="sub-label">Albums</span>${warn}` + albumsShown.map((a, i) => `<button type="button" class="album" data-add-album="${i}"><span class="cv">${albumImg(a)}</span>
         <div class="na"><span class="al"><span>${esc(a.title)}</span></span><span class="ar">${esc(a.artist)}</span></div><span class="mo">${esc(a.year || '')}</span></button>`).join('')
       + (albums.length > albumsShown.length ? `<button type="button" class="btn sm ghost more" id="add-albums-more">Show ${num(albums.length - albumsShown.length)} more</button>` : '');
     $('add-albums-more')?.addEventListener('click', () => { add.albumsAll = true; renderAdd(); });
@@ -901,7 +908,7 @@
   function renderSrcs() {
     if (!add.busy) return;
     if (!$('add-clock')) $('add-srcs').innerHTML = `<div class="add-loading" role="status">${peerSpin}<span class="small" id="add-clock"></span></div>`;
-    $('add-clock').textContent = `Searching TMDB and MusicBrainz · ${clock(add.t0)}`;
+    $('add-clock').textContent = `Searching TMDB and Deezer · ${clock(add.t0)}`;
   }
   $('add-kind').addEventListener('click', e => {
     const b = e.target.closest('button[data-kind]');
@@ -957,11 +964,19 @@
     $('drawer-body').innerHTML = `
       <div class="top"><span class="poster t3">${tmdbImg(t.poster)}</span><div class="tx">
         <h2 class="h2">${esc(t.title)}</h2>
-        <span class="small faint">${esc(join(t.year, t.kind === 'movie' ? 'film' : 'series'))}</span>${seasonsBox}
-        ${t.overview ? `<p class="plot">${esc(t.overview)}</p>` : ''}</div></div>
+        <span class="small faint" id="add-sub">${esc(join(t.year, t.kind === 'movie' ? 'film' : 'series'))}</span>${seasonsBox}
+        ${t.overview ? `<p class="plot">${esc(t.overview)}</p>` : ''}<span class="small faint" id="add-cast" hidden></span></div></div>
       <hr class="divider">
       <div class="rels" id="rels"></div>
       <p class="note">Searched with your Release Selection profile (Prowlarr + Torrentio, same gates and score as the sync). Slow indexers can take a few minutes. Add writes the stub and asks the media server to rescan.</p>`;
+    if (t.tmdb_id) getJSON(`/api/library-view/tmdb-credits?kind=${t.kind === 'movie' ? 'movie' : 'tv'}&id=${encodeURIComponent(t.tmdb_id)}`).then(c => {
+      if (mine !== opening) return;
+      if (c.people && c.people.length) $('add-sub').innerHTML = [esc(join(t.year, t.kind === 'movie' ? 'film' : 'series')), credits(c.people)].join(' · ');
+      if (c.cast && c.cast.length) {
+        $('add-cast').innerHTML = 'With ' + c.cast.map(p => `<button type="button" class="lk" data-person="${Number(p.id)}">${esc(p.name)}</button>`).join(', ');
+        $('add-cast').hidden = false;
+      }
+    }).catch(() => { });
     if (t.kind === 'movie') { searchReleases(t, null, mine); return; }
     let seasons = [];
     try { seasons = (await getJSON('/api/library-view/tmdb-show?id=' + t.tmdb_id)).seasons || []; } catch (_) { }
@@ -1033,8 +1048,8 @@
       if (override) return '<p class="note">Nothing passes even with the filters overridden: the blacklist, the excluded languages or the resolution kept every release out.</p>';
       if (!v.had_raw) return '<p class="note">The indexers have no release of this title.</p>';
       return `<p>No release passes your Release Selection profile: the indexers had ${v.raw ? num(v.raw) : 'some'}, kept out by size, seeders or resolution.</p>
-        <div><button type="button" class="btn sm" id="rels-override">Override filters and search</button></div>
-        <p class="note">Searches this title once more ${what}. The blacklist, the excluded languages and the accepted resolutions still apply; your profile is not changed.</p>`;
+        <div><button type="button" class="btn sm" id="rels-override">Show the releases kept out</button></div>
+        <p class="note">Lists the same search's releases ${what}. The blacklist, the excluded languages and the accepted resolutions still apply; your profile is not changed.</p>`;
     };
     // Releases the profile kept out: the override stays at hand even when some passed.
     const keptOut = v.complete && (v.raw ? v.raw > list.length : v.had_raw);
@@ -1042,14 +1057,14 @@
       // "of N" counts every release the indexers returned, other titles' included: what passed, not what was lost.
       const found = v.raw && v.complete ? `${num(list.length)} of ${num(v.raw)} pass your profile` : `${num(list.length)} found${keptOut ? ' · some kept out' : ''}`;
       const n = override ? `${num(list.length)} found · filters overridden` : `${found}${list.length > 3 && !all ? ' · 3 shown' : ''}`;
-      const right = [list.length > 3 && !all ? '<button type="button" class="btn sm ghost" id="rels-all">Show all</button>' : '',
-        override ? '<button type="button" class="btn sm ghost" id="rels-back">Back to profile</button>' : ''].join('');
-      return `<div class="rels-head"><span class="label ink">Releases</span><span class="mono faint small">${n}</span><span class="spacer"></span>${right}</div>`;
+      return `<div class="rels-head"><span class="label ink">Releases</span><span class="mono faint small">${n}</span></div>`;
     };
     const draw = all => {
       box().innerHTML = head(all) + (v.complete && (v.had_raw || list.length) ? releaseGraph(v, list.length, t, override) : '')
         + (list.length ? releaseRows(list, true, all, fmt) : empty())
-        + (!override && list.length && keptOut ? '<div class="rels-more"><button type="button" class="btn sm" id="rels-override">Override filters and search</button></div>' : '')
+        + (list.length > 3 && !all ? `<button type="button" class="btn sm ghost more" id="rels-all">Show ${num(list.length - 3)} more</button>` : '')
+        + (!override && list.length && keptOut ? '<div class="rels-more"><button type="button" class="btn sm" id="rels-override">Show the releases kept out</button></div>' : '')
+        + (override ? '<div class="rels-more"><button type="button" class="btn sm" id="rels-back">Back to your profile</button></div>' : '')
         + (list.length && !v.complete ? '<p class="note">The search was incomplete: an indexer failed or timed out, more may exist.</p>' : '')
         + (list.length && override ? '<p class="note">Outlined in accent: the filter each release does not meet. Your profile is not changed.</p>' : '');
       $('rels-all')?.addEventListener('click', () => draw(true));
@@ -1063,7 +1078,7 @@
     const mine = openDrawer('Add', from);
     here = { label: a.title, open: () => openAddAlbum(a) };
     $('drawer-body').innerHTML = `
-      <div class="top"><span class="album-cover">${rgImg(a.rg_id)}</span><div class="tx">
+      <div class="top"><span class="album-cover">${albumImg(a)}</span><div class="tx">
         <h2 class="h2">${esc(a.title)}</h2><span class="small faint"><button type="button" class="lk" data-artist="${esc(a.artist)}">${esc(a.artist)}</button> · ${esc(join(a.year, 'album'))}</span></div></div>
       <hr class="divider">
       <div class="rels" id="rels"></div>
@@ -1247,9 +1262,9 @@
     here = { label: name, open: () => openArtist(name) };
     $('drawer-body').innerHTML = `<div class="who"><h2 class="h2">${esc(name)}</h2></div>
       <hr class="divider"><div id="ar-lib"><p class="note">Reading…</p></div>
-      <hr class="divider"><div id="ar-disc"><div class="sec-head"><span class="label ink">Discography</span></div><p class="note">Asking MusicBrainz…</p></div>
+      <hr class="divider"><div id="ar-disc"><div class="sec-head"><span class="label ink">Discography</span></div><p class="note">Asking MusicBrainz (Deezer if it is busy)…</p></div>
       <div id="ar-rel"></div>
-      <p class="note">Discography from MusicBrainz (the album types Music discovery follows), newest first; an album opens its card in the Add drawer. Related artists come from Deezer, the similarity the music discovery uses, kept to those you have.</p>`;
+      <p class="note">Discography from MusicBrainz (the album types Music discovery follows), or from Deezer while MusicBrainz is busy, newest first; an album opens its card in the Add drawer. Related artists come from Deezer, the similarity the music discovery uses, kept to those you have.</p>`;
     const alive = () => mine === opening;
     getJSON('/api/library-view/artist?name=' + encodeURIComponent(name)).then(d => {
       if (!alive()) return;
@@ -1262,10 +1277,10 @@
     post('/api/library/resolve-album', { artist: name }).then(r => {
       if (!alive()) return;
       const missing = (r.albums || []).filter(a => !a.present).sort((a, b) => (b.year || 0) - (a.year || 0));
-      const rows = missing.map((a, i) => crow(a.title, join(a.year, a.type === 'EP' ? 'EP' : (a.type || 'album').toLowerCase()), `data-disc="${i}"`, rgImg(a.rg_id)));
+      const rows = missing.map((a, i) => crow(a.title, join(a.year, a.type === 'EP' ? 'EP' : (a.type || 'album').toLowerCase()), `data-disc="${i}"`, albumImg(a)));
       $('ar-disc').innerHTML = `<div class="sec-head"><span class="label ink">Discography</span><span class="n">${num(missing.length)} not in your library</span></div>`
         + (r.warning ? `<p class="note err-text">${esc(r.warning)}</p>` : '')
-        + (rows.length ? moreRows(rows, 8, 'disc-rest') : '<p class="note">You have every album MusicBrainz lists.</p>');
+        + (rows.length ? moreRows(rows, 8, 'disc-rest') : '<p class="note">You have every album of the discography.</p>');
       $('ar-disc').querySelectorAll('[data-disc]').forEach(b => b.onclick = () => { const a = missing[Number(b.dataset.disc)]; follow(() => openAddAlbum(a, b)); });
     }).catch(e => { if (alive()) $('ar-disc').innerHTML = `<div class="sec-head"><span class="label ink">Discography</span></div><p class="note err-text">${esc(e.message)}</p>`; });
   }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"tiramisu/internal/catalog"
+	"tiramisu/internal/catalog/fetchcache"
 	"tiramisu/internal/prowlarr"
 )
 
@@ -70,7 +72,13 @@ func (c *Client) fetchStreams(ctx context.Context, contentType, imdbID string, _
 		url = fmt.Sprintf("%s/%s/stream/series/%s:%d:%d.json", c.baseURL, c.config, imdbID, season, episode)
 	}
 
+	if s, ok := fetchcache.Get[[]Stream](ctx, url); ok {
+		return slices.Clone(s), nil // the cached slice is shared
+	}
 	streams, err := c.doFetch(ctx, url)
+	if err == nil {
+		fetchcache.Put(ctx, url, streams)
+	}
 	if err != nil {
 		if errors.Is(err, ErrCloudflareChallenge) {
 			// Same edge, same block: the fallback URL would be challenged too.
@@ -85,6 +93,7 @@ func (c *Client) fetchStreams(ctx context.Context, contentType, imdbID string, _
 		if err != nil {
 			return nil, err
 		}
+		fetchcache.Put(ctx, url, streams)
 	}
 
 	return streams, nil

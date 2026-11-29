@@ -13,6 +13,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"tiramisu/internal/catalog/fetchcache"
 	"tiramisu/internal/catalog/imdbsuggest"
 	"tiramisu/internal/catalog/tmdb"
 	"tiramisu/internal/config"
@@ -25,6 +26,7 @@ import (
 type realBackend struct {
 	config func() *config.Config
 	brainz *musicimport.MusicBrainz // one client: MusicBrainz is rate limited
+	deezer *musicimport.Deezer      // the free-text album search: no key, 50 requests every 5 s
 	imdb   *imdbsuggest.Client      // typo-tolerant fallback when TMDB's search finds nothing
 	token  string                   // engine-internal token for the loopback Library API
 
@@ -318,6 +320,9 @@ func (s *server) searchReleases(_ context.Context, _ *sdk.CallToolRequest, in Se
 		sj.Applied = in.Overrides
 	}
 	job, err := s.jobs.Start("search", func(ctx context.Context) (any, error) {
+		// The same title searched again within minutes (other filters, Back to profile) reads
+		// the indexers' answers back instead of asking them again.
+		ctx = fetchcache.With(ctx)
 		var err error
 		if in.Type == "movie" {
 			sj.Result, err = s.deps.Backend.SearchMovie(ctx, cfg, in.IMDB, in.Title, in.Year)

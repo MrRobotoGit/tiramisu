@@ -812,6 +812,26 @@ func (c *Client) TVArt(ctx context.Context, name, year string) (string, []Credit
 	return found.Results[0].PosterPath, creators, nil
 }
 
+// TVCreators returns a show's creators, by its TMDB id.
+func (c *Client) TVCreators(ctx context.Context, tmdbID int) ([]Credit, error) {
+	var details struct {
+		CreatedBy []struct {
+			ID   int    `json:"id"`
+			Name string `json:"name"`
+		} `json:"created_by"`
+	}
+	if err := c.getJSON(ctx, fmt.Sprintf("%s/tv/%d?api_key=%s", baseURL, tmdbID, c.apiKey), 4<<20, &details); err != nil {
+		return nil, err
+	}
+	var creators []Credit
+	for _, p := range details.CreatedBy {
+		if p.Name != "" && !slices.Contains(creators, Credit{ID: p.ID, Name: p.Name}) {
+			creators = append(creators, Credit{ID: p.ID, Name: p.Name})
+		}
+	}
+	return creators, nil
+}
+
 // RuntimeMinutes is the show's shortest known episode length, 0 when TMDB gives none: the last
 // aired episode's runtime and every listed episode_run_time (often empty). The shortest, so a
 // long finale does not raise the bar for the regular episodes.

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -53,6 +54,8 @@ type posters struct {
 	tmdb     *tmdb.Client
 	tmdbKey  string
 	mb       *musicimport.MusicBrainz
+	dz       *musicimport.Deezer
+	dzBase   string // Deezer's API, "" for the real one (tests point it elsewhere)
 }
 
 // meta is what upstream said about a title. Found false: it does not know it. People are the
@@ -327,6 +330,28 @@ func (p *posters) movieFetch(imdb string) fetchFunc {
 	}
 }
 
+// tmdbCreditsFetch: a title to add's directors and first actors (a film) or creators (a show).
+func (p *posters) tmdbCreditsFetch(kind string, id int) fetchFunc {
+	return func(ctx context.Context) (meta, string, error, error) {
+		c, err := p.tmdbClient()
+		if err != nil {
+			return meta{}, "", nil, err
+		}
+		if kind == "movie" {
+			directors, cast, err := c.MovieCredits(ctx, id)
+			if err != nil {
+				return meta{}, "", nil, err
+			}
+			return meta{Found: true, V: metaVersion, People: directors, Cast: cast}, "", nil, nil
+		}
+		creators, err := c.TVCreators(ctx, id)
+		if err != nil {
+			return meta{}, "", nil, err
+		}
+		return meta{Found: true, V: metaVersion, People: creators}, "", nil, nil
+	}
+}
+
 // showFetch: poster and creators from TMDB, by the folder's name and year.
 func (p *posters) showFetch(name, year string) fetchFunc {
 	return func(ctx context.Context) (meta, string, error, error) {
@@ -366,10 +391,75 @@ func (p *posters) pruneSearch() {
 	}()
 }
 
-// coverFetch: an album's front cover by its release group, for a search result.
-func (p *posters) coverFetch(rg string) fetchFunc {
+// coverFetch: an album's front cover by its release group, for a search result; Deezer's
+// when the Cover Art Archive has none and the artist and title are known.
+func (p *posters) coverFetch(rg, artist, album string) fetchFunc {
+	return func(ctx context.Context) (meta, string, error, error) {
+		url, err := p.caaOrDeezer(ctx, coverBase+rg+"/front-250", artist, album)
+		if err != nil {
+			return meta{}, "", nil, err
+		}
+		return meta{Found: true}, url, nil, nil
+	}
+}
+
+// caaOrDeezer returns the Cover Art Archive URL when it holds an image, else the cover of the
+// matching Deezer album, else the archive URL (its 404 is then recorded as no image). A Deezer
+// failure is an error, so a passing outage is not recorded as "no image" for a week.
+func (p *posters) caaOrDeezer(ctx context.Context, caa, artist, album string) (string, error) {
+	if strings.TrimSpace(artist) == "" || strings.TrimSpace(album) == "" {
+		return caa, nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, caa, nil)
+	if err != nil {
+		return caa, nil
+	}
+	req.Header.Set("User-Agent", "tiramisu-library/1.0 (https://github.com/MrRobotoGit/tiramisu)")
+	// The archive answers a redirect when it holds the image: that is enough, without
+	// following it to the file the download fetches next anyway.
+	head := &http.Client{Transport: p.client.Transport, Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := head.Do(req)
+	if err != nil {
+		return caa, nil
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		return caa, nil
+	}
+	url, err := p.deezerCover(ctx, artist, album)
+	if err != nil {
+		return "", err
+	}
+	if url != "" {
+		return url, nil
+	}
+	return caa, nil
+}
+
+// deezerCover is the cover URL of the Deezer album of that artist and title, "" when Deezer
+// has none.
+func (p *posters) deezerCover(ctx context.Context, artist, album string) (string, error) {
+	p.mu.Lock()
+	if p.dz == nil {
+		p.dz = musicimport.NewDeezerAt(p.dzBase)
+	}
+	dz := p.dz
+	p.mu.Unlock()
+	id, ok, err := dz.AlbumCover(ctx, artist, album)
+	if err != nil {
+		return "", fmt.Errorf("deezer cover: %w", err)
+	}
+	if !ok {
+		return "", nil
+	}
+	return "https://api.deezer.com/album/" + strconv.Itoa(id) + "/image?size=big", nil
+}
+
+// deezerCoverFetch: an album's cover by its Deezer id, for a search result.
+func (p *posters) deezerCoverFetch(id string) fetchFunc {
 	return func(context.Context) (meta, string, error, error) {
-		return meta{Found: true}, coverBase + rg + "/front-250", nil, nil
+		return meta{Found: true}, "https://api.deezer.com/album/" + id + "/image?size=big", nil, nil
 	}
 }
 
@@ -386,7 +476,7 @@ func (p *posters) albumFetch(artist, album string) fetchFunc {
 	return func(ctx context.Context) (meta, string, error, error) {
 		p.mu.Lock()
 		if p.mb == nil {
-			p.mb = musicimport.NewMusicBrainz()
+			p.mb = musicimport.NewMusicBrainzBackground()
 		}
 		mb := p.mb
 		p.mu.Unlock()
@@ -395,9 +485,21 @@ func (p *posters) albumFetch(artist, album string) fetchFunc {
 			return meta{}, "", nil, err
 		}
 		if !ok || rg.ID == "" {
+			// MusicBrainz does not know it; Deezer often does.
+			url, err := p.deezerCover(ctx, artist, album)
+			if err != nil {
+				return meta{}, "", nil, err
+			}
+			if url != "" {
+				return meta{Found: true}, url, nil, nil
+			}
 			return meta{}, "", nil, nil
 		}
-		return meta{Found: true}, coverBase + rg.ID + "/front-250", nil, nil
+		url, err := p.caaOrDeezer(ctx, coverBase+rg.ID+"/front-250", artist, album)
+		if err != nil {
+			return meta{}, "", nil, err
+		}
+		return meta{Found: true}, url, nil, nil
 	}
 }
 

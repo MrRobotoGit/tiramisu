@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"tiramisu/internal/catalog"
+	"tiramisu/internal/catalog/fetchcache"
 	"tiramisu/internal/library"
 )
 
@@ -108,9 +110,19 @@ func (c *Client) fetchStatus(ctx context.Context, imdbID, contentType, title str
 	if c == nil {
 		return []Stream{}, true, nil
 	}
-	results, partial, err := c.fetchFromProwlarrStatus(ctx, imdbID, contentType, title, year, seasons...)
-	if err != nil {
-		return []Stream{}, false, err
+	key := fmt.Sprint("prowlarr\x00", imdbID, "\x00", contentType, "\x00", title, "\x00", year, "\x00", seasons)
+	results, cached := fetchcache.Get[[]ProwlarrResult](ctx, key)
+	results = slices.Clone(results) // the cached slice is shared
+	partial := false
+	if !cached {
+		var err error
+		results, partial, err = c.fetchFromProwlarrStatus(ctx, imdbID, contentType, title, year, seasons...)
+		if err != nil {
+			return []Stream{}, false, err
+		}
+		if !partial {
+			fetchcache.Put(ctx, key, results)
+		}
 	}
 	streams, unresolved := c.mapStreams(ctx, results, keep, resolve)
 	// A release whose hash never resolved was dropped in silence, and a search that

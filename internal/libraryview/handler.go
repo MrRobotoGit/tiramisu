@@ -4,18 +4,21 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 
+	"tiramisu/internal/catalog/tmdb"
 	"tiramisu/internal/webui"
 )
 
 var (
 	reTMDBImage = regexp.MustCompile(`^/[A-Za-z0-9]{8,40}\.(jpg|png)$`)
 	reMBID      = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	reDeezerID  = regexp.MustCompile(`^[1-9][0-9]{0,11}$`)
 )
 
 //go:embed page.html
@@ -100,16 +103,46 @@ func Register(mux *http.ServeMux, d Deps) *View {
 		})
 	}
 	if p != nil {
-		// The cover of an album to add, by its MusicBrainz release group: straight from the Cover
-		// Art Archive, cached and pruned like the TMDB search posters.
-		mux.HandleFunc("GET /api/library-view/cover", func(w http.ResponseWriter, r *http.Request) {
-			rg := r.URL.Query().Get("rg")
-			if !reMBID.MatchString(rg) {
-				http.Error(w, "rg is a MusicBrainz release group id", http.StatusBadRequest)
+		// The credits of a title to add, the way the library's drawers print them.
+		mux.HandleFunc("GET /api/library-view/tmdb-credits", func(w http.ResponseWriter, r *http.Request) {
+			kind := r.URL.Query().Get("kind")
+			id, err := strconv.Atoi(r.URL.Query().Get("id"))
+			if (kind != "movie" && kind != "tv") || err != nil || id <= 0 {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "kind is movie or tv, id a TMDB id"})
 				return
 			}
 			p.pruneSearch()
-			p.serveImage(w, r, "tmdb-rg-"+rg, p.coverFetch(rg))
+			people, cast := p.credits(r.Context(), fmt.Sprintf("tmdb-cr-%s-%d", kind, id), p.tmdbCreditsFetch(kind, id))
+			if people == nil {
+				people = []tmdb.Credit{}
+			}
+			if cast == nil {
+				cast = []tmdb.Credit{}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"people": people, "cast": cast})
+		})
+		// The cover of an album to add, by its MusicBrainz release group (Cover Art Archive) or
+		// its Deezer id (a Deezer search result), cached and pruned like the TMDB search posters.
+		mux.HandleFunc("GET /api/library-view/cover", func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			rg, dz := q.Get("rg"), q.Get("deezer")
+			switch {
+			case reMBID.MatchString(rg):
+				p.pruneSearch()
+				artist, album := q.Get("artist"), q.Get("album")
+				stem := "tmdb-rg-" + rg
+				if artist != "" || album != "" {
+					// The names choose a Deezer fallback: they are part of the key, so a request
+					// cannot file another album's cover under this release group.
+					stem += "-" + digest(strings.ToLower(artist)+"\x00"+strings.ToLower(album))
+				}
+				p.serveImage(w, r, stem, p.coverFetch(rg, artist, album))
+			case reDeezerID.MatchString(dz):
+				p.pruneSearch()
+				p.serveImage(w, r, "tmdb-dz-"+dz, p.deezerCoverFetch(dz))
+			default:
+				http.Error(w, "rg is a MusicBrainz release group id, deezer a Deezer album id", http.StatusBadRequest)
+			}
 		})
 	}
 	pg := &pages{store: d.Cache}
