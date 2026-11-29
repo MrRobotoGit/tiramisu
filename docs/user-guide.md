@@ -404,9 +404,10 @@ http://<your-pi-ip>:9080/library
   the music sync can add a removed album again.
 - **Names are links.** A film's director and first billed actors, a series' creators and
   an album's artist open their page in the same panel: what the library holds of theirs,
-  then what it does not (the TMDB filmography, or the MusicBrainz discography and the
-  related artists you already have). A title you do not hold opens its card in the Add
-  panel; **‹** goes back.
+  then what it does not (the TMDB filmography, or the discography and the related
+  artists you already have). An artist's page opens with their Deezer picture and the
+  start of their Wikipedia article, found through their Deezer id. A title you do not
+  hold opens its card in the Add panel; **‹** goes back.
 - **More like this.** At the foot of a film's or series' panel, TMDB's recommendations:
   the ones you hold first, then the others, each opening its card. How good they are
   depends on TMDB: excellent for widely seen titles, thin for niche ones.
@@ -414,8 +415,9 @@ http://<your-pi-ip>:9080/library
 ### Search and add
 
 The search bar under the title searches the library first. Below, **Add to the
-library** lists the films and series on TMDB and the albums on MusicBrainz that the
-library does not hold yet; `/` focuses it from anywhere on the page.
+library** lists the films and series on TMDB and the albums on Deezer (MusicBrainz
+when Deezer does not answer) that the library does not hold yet; `/` focuses it from
+anywhere on the page.
 
 - Choosing a title searches the indexers the way the sync does: films and series with
   your **Release Selection** profile (Prowlarr and Torrentio, the same gates and
@@ -423,12 +425,15 @@ library does not hold yet; `/` focuses it from anywhere on the page.
   A series asks for the season.
 - Each release shows its tags, size, seeders and score; the best one for your profile
   comes first. **Add** writes the stub and asks the media server to rescan.
-- **Override filters and search.** Documentaries and small productions often have
+- **Show the releases kept out.** Documentaries and small productions often have
   releases that the profile keeps out: smaller than its size floor, or with fewer
   seeders. This searches the title once more without the size limits and with 1
   seeder as the floor (for a series, only the seeder floor); each release then shows,
   in accent, the gate it misses. The blacklist, the excluded languages and the
   accepted resolutions still apply, and your profile is not changed.
+- **Fix it.** When an album cannot be added because its torrent is a discography
+  already filed as one album, the message offers **Fix it**: each album of that
+  torrent you hold gets its own folder, and the add can be tried again.
 - Closing the panel stops the search in progress.
 
 Every action has an API twin: see [Search and add](api.md#search-and-add) and

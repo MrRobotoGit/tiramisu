@@ -209,12 +209,17 @@ curl -s -X POST -d '{"job_id":"<job_id>","hash":"<candidate hash>"}' http://127.
 # Shows take tmdb_id and the seasons to search (default the last two)
 curl -s -X POST -d '{"type":"tv","imdb":"tt…","tmdb_id":12345,"seasons":[2]}' http://127.0.0.1:9080/api/library/search
 
-# Albums: MusicBrainz free text (an artist's name lists its discography first),
-# or artist/album; then the music
-# sync's own search (lossless only, seeder floor and size cap from Music discovery)
+# Albums: free text on Deezer, MusicBrainz when Deezer fails (an artist's name lists
+# its discography first; a Deezer result has deezer_id and no rg_id, which search-album
+# then resolves), or artist/album; then the music sync's own search (lossless only,
+# seeder floor and size cap from Music discovery)
 curl -s -X POST -d '{"query":"dune part two"}' http://127.0.0.1:9080/api/library/resolve-album
 curl -s -X POST -d '{"artist":"Hans Zimmer","album":"Dune: Part Two","rg_id":"<rg_id>"}' http://127.0.0.1:9080/api/library/search-album
 curl -s -X POST -d '{"job_id":"<job_id>","hash":"<candidate hash>"}' http://127.0.0.1:9080/api/library/add-album
+
+# A discography torrent filed as one album (add-album then fails with "is already
+# projected"): file each album the library holds part of in its own folder. Returns a job.
+curl -s -X POST -d '{"hash":"<info hash>"}' http://127.0.0.1:9080/api/library/split-pack
 
 # Stop a search you no longer need: running jobs share a cap of 20
 curl -s -X POST http://127.0.0.1:9080/api/library/jobs/<job_id>/cancel
@@ -238,7 +243,7 @@ curl -s -X POST -d '{"key":"Tires (2024)"}' http://127.0.0.1:9080/api/library/se
 
 > [!WARNING]
 > `/api/library/add`, `/api/library/add-release`, `/api/library/add-album`,
-> `/api/library/remove`, `/api/library/series/*`, `/api/library/orphans` and
+> `/api/library/split-pack`, `/api/library/remove`, `/api/library/series/*`, `/api/library/orphans` and
 > `/api/library/release` write and delete files or torrents in the
 > library. Turn on [sign-in](#sign-in-and-api-tokens) before exposing `:9080`
 > beyond a trusted network.
@@ -494,8 +499,9 @@ removes entries:
 | `search_releases` | Prowlarr + Torrentio search, gated and scored like the sync; returns a job |
 | `get_job` | Polls a search, add or inspect job |
 | `add_release` | Files the candidate you chose; TV releases are checked against the show's names |
-| `resolve_album` | Artist → discography from MusicBrainz, one album, or a free-text search (the named artist's discography first); flags what is already in the library |
+| `resolve_album` | Artist → discography (MusicBrainz, Deezer when it is busy), one album, or a free-text search on Deezer (the named artist's discography first); flags what is already in the library |
 | `search_album`, `add_album` | The music sync's own search (lossless only) and filing: MusicBrainz track ids, cue images split per track |
+| `split_album_pack` | Refiles a discography torrent filed as one album: each album the library holds part of gets its own folder |
 | `inspect_torrent`, `add_audio` | A torrent you name, and audiobooks: list its files, file its tracks |
 | `list_library`, `list_gaps` | What the library holds; TV episodes the reaper removed |
 | `remove_entries` | Preview first; removes only with `confirm`, for good or to replace |
