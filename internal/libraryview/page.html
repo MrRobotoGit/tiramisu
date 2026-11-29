@@ -106,7 +106,8 @@
 #add-seasons::-webkit-scrollbar { display: none; }
 #add-seasons button { flex: 1 0 auto; white-space: nowrap; }
 .drawer .h2 { font-size: 20px; font-weight: 300; margin: 0; }
-.drawer .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.drawer .chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fact .v.fmt { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .facts { display: flex; flex-direction: column; }
 .fact { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 7px 0; }
 .fact .k { font-size: 11px; color: var(--ink3); }
@@ -587,7 +588,6 @@
     catch (e) { if (mine === opening) $('drawer-body').innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; return; }
     if (mine !== opening) return; // another film was opened meanwhile
     here = { label: d.title, open: () => openFilm(path) };
-    const chips = [...(d.tags || []), ...(d.audio || [])].map(c => `<span class="chip-tag">${esc(c)}</span>`).join('');
     const fact = (k, v, mono) => v ? `<div class="fact"><span class="k">${k}</span><span class="v${mono ? ' mono' : ''}">${esc(v)}</span></div>` : '';
     const swarm = d.failures
       ? `${d.failures} failed check${d.failures === 1 ? '' : 's'} since ${when(d.first_fail)}` + (d.ready === 'dead' ? ' · no peers' : '')
@@ -597,10 +597,9 @@
       <div class="top"><span class="poster t3">${posterImg(d.imdb)}</span><div class="tx">
         <h2 class="h2">${esc(d.title)}</h2>
         <span class="small faint">${[esc(join(d.year, dur(d.duration_sec))), credits(d.people)].filter(Boolean).join(' · ')}</span>
-        <span class="rd${d.ready === 'dead' ? ' dead' : ''}"><span class="${lampCls(d.ready)}"></span>${readyTxt(d.ready)}</span>
-        <div class="chips">${chips}</div></div></div>
+        ${d.plot ? `<p class="plot">${esc(d.plot)}</p>` : ''}${castLine(d.cast)}</div></div>
       <div class="facts">
-        ${d.cast && d.cast.length ? `<div class="fact"><span class="k">With</span><span class="v">${d.cast.map(c => `<button type="button" class="lk" data-person="${c.id}">${esc(c.name)}</button>`).join(', ')}</span></div>` : ''}
+        ${chipsFact([...(d.tags || []), ...(d.audio || [])], d.ready)}
         ${fact('Release', d.path.split('/').pop(), true)}
         ${fact('Size', join(gb(d.size), d.bitrate_kbps ? Math.round(d.bitrate_kbps / 1000) + ' Mbps average' : ''))}
         ${fact('Swarm', swarm)}
@@ -641,6 +640,12 @@
   function follow(open) { if (here) navStack.push(here); navKeep = true; open(); }
   function goBack() { const prev = navStack.pop(); if (prev) { navKeep = true; prev.open(); } }
   const credits = cs => (cs || []).map(c => c.id ? `<button type="button" class="lk" data-person="${c.id}">${esc(c.name)}</button>` : esc(c.name)).join(' & ');
+  // The first billed actors, as the Add drawer prints them under the plot.
+  const castLine = cast => cast && cast.length ? `<span class="small faint">With ${cast.map(c => `<button type="button" class="lk" data-person="${Number(c.id)}">${esc(c.name)}</button>`).join(', ')}</span>` : '';
+  // The release's tags (resolution, audio, format) as the first row of its facts.
+  // and, on the right, whether it starts instantly.
+  const chipsFact = (tags, ready) => tags.length || ready ? `<div class="fact"><span class="k">${tags.length ? 'Format' : ''}</span><span class="v fmt"><span class="chips">${tags.map(c => `<span class="chip-tag">${esc(c)}</span>`).join('')}</span>`
+    + (ready ? `<span class="rd${ready === 'dead' ? ' dead' : ''}"><span class="${lampCls(ready)}"></span>${readyTxt(ready)}</span>` : '') + '</span></div>' : '';
   const showArt = key => `<img src="/api/library-view/art?show=${encodeURIComponent(key)}" loading="lazy" alt="" onerror="this.remove()">`;
   async function openSeries(key, from) {
     const mine = openDrawer('Series', from);
@@ -662,10 +667,10 @@
       <div class="top"><span class="poster t3">${showArt(d.key)}</span><div class="tx">
         <h2 class="h2">${esc(d.name)}</h2>
         <span class="small faint">${[esc(join(d.year, nSeasons ? `${nSeasons} season${nSeasons === 1 ? '' : 's'}` : '')), credits(d.people)].filter(Boolean).join(' · ')}</span>
-        <span class="rd${d.ready === 'dead' ? ' dead' : ''}"><span class="${lampCls(d.ready)}"></span>${readyTxt(d.ready)}</span>
-        <div class="chips">${(d.tags || []).map(c => `<span class="chip-tag">${esc(c)}</span>`).join('')}</div></div></div>
+        ${d.plot ? `<p class="plot">${esc(d.plot)}</p>` : ''}${castLine(d.cast)}</div></div>
       <div class="seasons">${seasons}</div>
       <div class="facts">
+        ${chipsFact(d.tags || [], d.ready)}
         ${fact('Missing', d.missing)}
         ${fact('Size', join(gb(d.size), `${d.on_disk} episode${d.on_disk === 1 ? '' : 's'}`))}
         ${fact('Swarm', swarm)}
@@ -1166,9 +1171,9 @@
     $('drawer-body').innerHTML = `
       <div class="top"><span class="album-cover">${coverImg(d)}</span><div class="tx">
         <h2 class="h2">${esc(d.album)}</h2>
-        <span class="small faint"><button type="button" class="lk" data-artist="${esc(d.artist)}">${esc(d.artist)}</button>${d.year ? ' · ' + esc(d.year) : ''}</span>
-        <div class="chips">${d.format ? `<span class="chip-tag">${esc(d.format)}</span>` : ''}</div></div></div>
+        <span class="small faint"><button type="button" class="lk" data-artist="${esc(d.artist)}">${esc(d.artist)}</button>${d.year ? ' · ' + esc(d.year) : ''}</span></div></div>
       <div class="facts">
+        ${chipsFact(d.format ? [d.format] : [])}
         ${fact('Tracks', String(d.tracks))}
         ${fact('Release', d.release + (d.torrents > 1 ? ` (+${d.torrents - 1} more torrents)` : ''), true)}
         ${fact('Size', mbs)}

@@ -26,6 +26,7 @@ type Detail struct {
 	Director    string        `json:"director,omitempty"`
 	People      []tmdb.Credit `json:"people,omitempty"`   // the directors, with the ids their pages take
 	Cast        []tmdb.Credit `json:"cast,omitempty"`     // the first billed actors
+	Plot        string        `json:"plot,omitempty"`     // TMDB's overview
 	OpenIn      string        `json:"open_in,omitempty"`  // "Plex" or "Jellyfin"
 	OpenURL     string        `json:"open_url,omitempty"` // that server's web app, searching this title
 	Failures    int           `json:"failures,omitempty"`

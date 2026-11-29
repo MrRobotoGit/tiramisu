@@ -63,8 +63,10 @@ func (v *View) Present(imdb []string, shows []ShowRef) (*Presence, error) {
 	return out, nil
 }
 
-// foldName compares titles the way folders lose them: accents, case and punctuation dropped.
+// foldName compares titles the way folders lose them: accents, case and punctuation dropped,
+// "&" read as "and" (TMDB's "Deadpool & Wolverine" is "Deadpool.and.Wolverine" on disk).
 func foldName(s string) string {
+	s = strings.ReplaceAll(s, "&", " and ")
 	var b strings.Builder
 	space := false
 	for _, r := range norm.NFKD.String(s) {

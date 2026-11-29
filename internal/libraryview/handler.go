@@ -113,7 +113,7 @@ func Register(mux *http.ServeMux, d Deps) *View {
 				return
 			}
 			p.pruneSearch()
-			people, cast := p.credits(r.Context(), fmt.Sprintf("tmdb-cr-%s-%d", kind, id), p.tmdbCreditsFetch(kind, id))
+			people, cast, _ := p.credits(r.Context(), fmt.Sprintf("tmdb-cr-%s-%d", kind, id), p.tmdbCreditsFetch(kind, id))
 			if people == nil {
 				people = []tmdb.Credit{}
 			}
@@ -277,7 +277,7 @@ func Register(mux *http.ServeMux, d Deps) *View {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such film"})
 		default:
 			if p != nil {
-				d.People, d.Cast = p.movieCredits(r.Context(), d.IMDB)
+				d.People, d.Cast, d.Plot = p.movieCredits(r.Context(), d.IMDB)
 				d.Director = names(d.People)
 			}
 			writeJSON(w, http.StatusOK, d)
@@ -322,7 +322,7 @@ func Register(mux *http.ServeMux, d Deps) *View {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such show"})
 		default:
 			if p != nil {
-				d.People, _ = p.credits(r.Context(), showStem(key), p.showFetch(d.Name, d.Year))
+				d.People, d.Cast, d.Plot = p.credits(r.Context(), showStem(key), p.showFetch(d.Name, d.Year))
 				d.Creator = names(d.People)
 			}
 			writeJSON(w, http.StatusOK, d)

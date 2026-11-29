@@ -67,10 +67,12 @@ type meta struct {
 	Director []string      `json:"director,omitempty"`
 	People   []tmdb.Credit `json:"people,omitempty"`
 	Cast     []tmdb.Credit `json:"cast,omitempty"`
+	Plot     string        `json:"plot,omitempty"`
 }
 
-// metaVersion is the record a details read trusts: older ones lack the people's ids.
-const metaVersion = 2
+// metaVersion is the record a details read trusts: V 1 lacks the people's ids, V 2 the plot
+// and a show's cast.
+const metaVersion = 3
 
 // fetchFunc asks upstream about one title: the record, the image URL ("" for none), and an
 // error about the record alone (the image is still stored, the record is asked for again).
@@ -175,7 +177,7 @@ func (p *posters) get(ctx context.Context, stem string, fetch fetchFunc) (string
 
 // credits returns the people and cast upstream credits, nil when unknown; the drawer waits
 // directorWait at most.
-func (p *posters) credits(ctx context.Context, stem string, fetch fetchFunc) (people, cast []tmdb.Credit) {
+func (p *posters) credits(ctx context.Context, stem string, fetch fetchFunc) (people, cast []tmdb.Credit, plot string) {
 	_, rec := p.paths(stem)
 	if !p.known(stem, true) {
 		wctx, cancel := context.WithTimeout(ctx, directorWait)
@@ -186,13 +188,13 @@ func (p *posters) credits(ctx context.Context, stem string, fetch fetchFunc) (pe
 		}
 	}
 	m := readMeta(rec)
-	if m.V < metaVersion { // an old record while the new one is on its way: names without ids
+	if m.V < 2 { // an old record while the new one is on its way: names without ids
 		for _, n := range m.Director {
 			people = append(people, tmdb.Credit{Name: n})
 		}
-		return people, nil
+		return people, nil, ""
 	}
-	return m.People, m.Cast
+	return m.People, m.Cast, m.Plot
 }
 
 func readMeta(path string) meta {
@@ -213,9 +215,9 @@ func names(cs []tmdb.Credit) string {
 }
 
 // movieCredits is credits for a film.
-func (p *posters) movieCredits(ctx context.Context, imdb string) (people, cast []tmdb.Credit) {
+func (p *posters) movieCredits(ctx context.Context, imdb string) (people, cast []tmdb.Credit, plot string) {
 	if !reIMDB.MatchString(imdb) {
-		return nil, nil
+		return nil, nil, ""
 	}
 	return p.credits(ctx, imdb, p.movieFetch(imdb))
 }
@@ -318,7 +320,7 @@ func (p *posters) movieFetch(imdb string) fetchFunc {
 		if err != nil {
 			return meta{}, "", nil, err
 		}
-		id, poster, err := c.FindMovie(ctx, imdb)
+		id, poster, plot, err := c.FindMovieInfo(ctx, imdb)
 		if errors.Is(err, tmdb.ErrNotFound) {
 			return meta{V: metaVersion}, "", nil, nil
 		}
@@ -326,7 +328,7 @@ func (p *posters) movieFetch(imdb string) fetchFunc {
 			return meta{}, "", nil, err
 		}
 		directors, cast, derr := c.MovieCredits(ctx, id)
-		return meta{Found: true, V: metaVersion, People: directors, Cast: cast}, tmdbImage(poster), derr, nil
+		return meta{Found: true, V: metaVersion, People: directors, Cast: cast, Plot: plot}, tmdbImage(poster), derr, nil
 	}
 }
 
@@ -344,11 +346,11 @@ func (p *posters) tmdbCreditsFetch(kind string, id int) fetchFunc {
 			}
 			return meta{Found: true, V: metaVersion, People: directors, Cast: cast}, "", nil, nil
 		}
-		creators, err := c.TVCreators(ctx, id)
+		plot, creators, cast, err := c.TVPeople(ctx, id)
 		if err != nil {
 			return meta{}, "", nil, err
 		}
-		return meta{Found: true, V: metaVersion, People: creators}, "", nil, nil
+		return meta{Found: true, V: metaVersion, People: creators, Cast: cast, Plot: plot}, "", nil, nil
 	}
 }
 
@@ -359,14 +361,14 @@ func (p *posters) showFetch(name, year string) fetchFunc {
 		if err != nil {
 			return meta{}, "", nil, err
 		}
-		poster, creators, err := c.TVArt(ctx, name, year)
+		poster, plot, creators, cast, err := c.TVInfo(ctx, name, year)
 		if errors.Is(err, tmdb.ErrNotFound) {
 			return meta{V: metaVersion}, "", nil, nil
 		}
 		if err != nil {
 			return meta{}, "", nil, err
 		}
-		return meta{Found: true, V: metaVersion, People: creators}, tmdbImage(poster), nil, nil
+		return meta{Found: true, V: metaVersion, People: creators, Cast: cast, Plot: plot}, tmdbImage(poster), nil, nil
 	}
 }
 

@@ -34,6 +34,8 @@ type SeriesDetail struct {
 	Instant   int           `json:"instant"` // episodes whose head and tail are on SSD
 	Creator   string        `json:"creator,omitempty"`
 	People    []tmdb.Credit `json:"people,omitempty"` // the creators, with the ids their pages take
+	Cast      []tmdb.Credit `json:"cast,omitempty"`   // the first billed actors
+	Plot      string        `json:"plot,omitempty"`   // TMDB's overview
 	OpenIn    string        `json:"open_in,omitempty"`
 	OpenURL   string        `json:"open_url,omitempty"`
 	CanSearch bool          `json:"can_search"` // a TV sync to search with is wired and free to run
