@@ -21,6 +21,7 @@
 .sec-head { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--hair); min-height: 39px; }
 .sec-head .n { font-family: var(--mono); font-size: 10px; color: var(--ink3); white-space: nowrap; }
 .sec-head .spacer { flex: 1; }
+.sec-head.flat, .drawer .sec-head { border-bottom: 0; }
 .empty-row { color: var(--ink3); padding: 6px 0; }
 .more { align-self: flex-start; }
 /* needs attention */
@@ -52,7 +53,7 @@
 /* films */
 .films { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 16px; }
 .film { display: flex; flex-direction: column; gap: 6px; min-width: 0; cursor: pointer; text-align: left; border: 0; background: none; padding: 0; color: inherit; font: inherit; }
-.poster { display: block; aspect-ratio: 2 / 3; width: 100%; border: 1px solid var(--hair); border-radius: 3px; background-color: var(--well); background-size: cover; background-position: center; }
+.poster { display: block; aspect-ratio: 2 / 3; width: 100%; border: 1px solid var(--hair); border-radius: 6px; overflow: hidden; background-color: var(--well); background-size: cover; background-position: center; }
 .poster.t1 { background-color: var(--hair); } .poster.t3 { background-color: var(--hair2); }
 .poster { overflow: hidden; }
 .poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -92,7 +93,7 @@
 .drawer.open { transform: none; visibility: visible; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .25); }
 .drawer .dh { display: flex; align-items: center; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--hair); min-height: 52px; }
 .drawer .dh .spacer { flex: 1; }
-.drawer .db { padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+.drawer .db { padding: 24px; display: flex; flex-direction: column; gap: 28px; }
 .drawer .sw-grab, #drawer-scrim { display: none; }
 .drawer .top { display: flex; gap: 16px; align-items: flex-start; }
 .drawer .top .poster { width: 96px; flex: 0 0 96px; }
@@ -198,7 +199,7 @@
 .src.done { color: var(--ink2); }
 .src .lamp { width: 7px; height: 7px; flex-basis: 7px; }
 .slot { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.slot .pf { aspect-ratio: 2 / 3; border: 1px solid var(--hair); border-radius: 3px; }
+.slot .pf { aspect-ratio: 2 / 3; border: 1px solid var(--hair); border-radius: 6px; }
 .bar { display: block; height: 8px; background: var(--hair); border-radius: 1px; }
 .bar.s { height: 6px; }
 .sec-group { display: flex; align-items: center; gap: 10px; margin-bottom: -20px; }
@@ -595,7 +596,6 @@
         <span class="small faint">${[esc(join(d.year, dur(d.duration_sec))), credits(d.people)].filter(Boolean).join(' · ')}</span>
         <span class="rd${d.ready === 'dead' ? ' dead' : ''}"><span class="${lampCls(d.ready)}"></span>${readyTxt(d.ready)}</span>
         <div class="chips">${chips}</div></div></div>
-      <hr class="divider">
       <div class="facts">
         ${d.cast && d.cast.length ? `<div class="fact"><span class="k">With</span><span class="v">${d.cast.map(c => `<button type="button" class="lk" data-person="${c.id}">${esc(c.name)}</button>`).join(', ')}</span></div>` : ''}
         ${fact('Release', d.path.split('/').pop(), true)}
@@ -604,7 +604,6 @@
         ${fact('On SSD', ssd)}
         ${fact('Added', when(Math.floor(d.added_ns / 1e9)))}
       </div>
-      <hr class="divider">
       <div class="acts" id="drawer-acts"></div>
       <div id="more"></div>`;
     drawerActions(d, $('drawer-acts'));
@@ -662,9 +661,7 @@
         <span class="small faint">${[esc(join(d.year, nSeasons ? `${nSeasons} season${nSeasons === 1 ? '' : 's'}` : '')), credits(d.people)].filter(Boolean).join(' · ')}</span>
         <span class="rd${d.ready === 'dead' ? ' dead' : ''}"><span class="${lampCls(d.ready)}"></span>${readyTxt(d.ready)}</span>
         <div class="chips">${(d.tags || []).map(c => `<span class="chip-tag">${esc(c)}</span>`).join('')}</div></div></div>
-      <hr class="divider">
       <div class="seasons">${seasons}</div>
-      <hr class="divider">
       <div class="facts">
         ${fact('Missing', d.missing)}
         ${fact('Size', join(gb(d.size), `${d.on_disk} episode${d.on_disk === 1 ? '' : 's'}`))}
@@ -672,7 +669,6 @@
         ${fact('On SSD', `${d.instant} of ${d.on_disk} episodes start instantly`)}
         ${fact('Updated', when(Math.floor(d.updated_ns / 1e9)))}
       </div>
-      <hr class="divider">
       <div class="acts2">
         <div class="row"><button type="button" class="btn sm" data-series-act="find" data-key="${esc(d.key)}" data-title="${esc(d.name)}" ${missing && d.can_search ? '' : 'disabled'} title="${missing ? '' : 'No episode is missing'}">Find missing episodes</button>
           <button type="button" class="btn sm" data-series-act="replace" data-key="${esc(d.key)}" data-title="${esc(d.name)}" ${d.can_search ? '' : 'disabled'}>Replace release</button></div>
@@ -971,7 +967,6 @@
         <span class="small faint" id="add-sub">${esc(join(t.year, t.kind === 'movie' ? 'film' : 'series'))}</span>
         ${t.overview ? `<p class="plot">${esc(t.overview)}</p>` : ''}<span class="small faint" id="add-cast" hidden></span></div></div>
       ${seasonsBox}
-      <hr class="divider">
       <div class="rels" id="rels"></div>
       <p class="note">Searched with your Release Selection profile (Prowlarr + Torrentio, same gates and score as the sync). Slow indexers can take a few minutes. Add writes the stub and asks the media server to rescan.</p>`;
     if (t.tmdb_id) getJSON(`/api/library-view/tmdb-credits?kind=${t.kind === 'movie' ? 'movie' : 'tv'}&id=${encodeURIComponent(t.tmdb_id)}`).then(c => {
@@ -1086,7 +1081,6 @@
     $('drawer-body').innerHTML = `
       <div class="top"><span class="album-cover">${albumImg(a)}</span><div class="tx">
         <h2 class="h2">${esc(a.title)}</h2><span class="small faint"><button type="button" class="lk" data-artist="${esc(a.artist)}">${esc(a.artist)}</button> · ${esc(join(a.year, 'album'))}</span></div></div>
-      <hr class="divider">
       <div class="rels" id="rels"></div>
       <p class="note">Searched with the music sync's rules (Prowlarr, lossless only, seeder floor and size cap from Music discovery). Add files it as the sync would: MusicBrainz track ids, library naming, cue images split per track.</p>`;
     const alive = () => mine === opening;
@@ -1171,7 +1165,6 @@
         <h2 class="h2">${esc(d.album)}</h2>
         <span class="small faint"><button type="button" class="lk" data-artist="${esc(d.artist)}">${esc(d.artist)}</button>${d.year ? ' · ' + esc(d.year) : ''}</span>
         <div class="chips">${d.format ? `<span class="chip-tag">${esc(d.format)}</span>` : ''}</div></div></div>
-      <hr class="divider">
       <div class="facts">
         ${fact('Tracks', String(d.tracks))}
         ${fact('Release', d.release + (d.torrents > 1 ? ` (+${d.torrents - 1} more torrents)` : ''), true)}
@@ -1180,7 +1173,6 @@
         ${fact('Added', when(Math.floor(d.added_ns / 1e9)))}
         ${fact('Folder', 'music/' + d.folder, true)}
       </div>
-      <hr class="divider">
       <div class="acts">${d.open_url ? `<a class="btn sm primary" href="${esc(d.open_url)}" target="_blank" rel="noopener"><span class="ico">↗</span>Open in ${esc(d.open_in)}</a>` : ''}
         ${d.torrents > 1 ? '' : `<button type="button" class="btn sm" id="al-replace">Replace release</button><span class="spacer"></span>
         <button type="button" class="btn sm danger" id="al-remove">Remove</button>`}</div>
@@ -1243,10 +1235,8 @@
     $('drawer-body').innerHTML = `
       <div class="who"><span class="label">${esc(d.known_for || 'Person')}</span><h2 class="h2">${esc(d.name)}</h2>
         <span class="small faint">${esc(join(life, d.place))}</span>${d.bio ? `<p class="bio">${esc(d.bio)}</p>` : ''}</div>
-      <hr class="divider">
       <div><div class="sec-head"><span class="label ink">In your library</span><span class="n">${num(d.in_library.length)}</span></div>
         ${held ? `<div class="held">${held}</div>` : '<p class="note">Nothing of theirs yet.</p>'}</div>
-      <hr class="divider">
       <div><div class="sec-head"><span class="label ink">Not in your library</span><span class="n">${num(d.to_add.length)}</span></div>
         ${toAdd.length ? moreRows(toAdd, 8, 'credits-rest') : '<p class="note">TMDB credits them with nothing else.</p>'}</div>
       <p class="note">TMDB filmography, newest first. A title opens its card in the Add drawer, searched with the same profile.</p>`;
@@ -1266,7 +1256,7 @@
     const held = d.in_library.slice(0, 4).map((h, i) => `<button type="button" data-more-held="${i}"><span class="poster t${i % 4}">${h.kind === 'film' ? posterImg(h.imdb) : showArt(h.key)}</span>
         <span class="nm">${esc(h.title)}</span><span class="sub">${esc(h.year || '')}</span></button>`).join('');
     const rows = d.to_add.map((c, i) => crow(c.title, join(c.year, kindTxt[c.kind]), `data-more="${i}"`, tmdbImg(c.poster), true));
-    box.innerHTML = `<hr class="divider"><div class="more-like"><div class="sec-head"><span class="label ink">More like this</span><span class="n">TMDB</span></div>
+    box.innerHTML = `<div class="more-like"><div class="sec-head flat"><span class="label ink">More like this</span><span class="n">TMDB</span></div>
       ${held ? `<span class="label">In your library</span><div class="held">${held}</div>` : ''}
       ${rows.length ? `<span class="label">Not in your library</span>${moreRows(rows, 4, 'more-rest')}` : ''}</div>`;
     box.querySelectorAll('[data-more-held]').forEach(b => b.onclick = () => {
@@ -1291,18 +1281,25 @@
   async function openArtist(name, from) {
     const mine = openDrawer('Artist', from);
     here = { label: name, open: () => openArtist(name) };
-    $('drawer-body').innerHTML = `<div class="who"><h2 class="h2">${esc(name)}</h2></div>
-      <hr class="divider"><div id="ar-lib"><p class="note">Reading…</p></div>
-      <hr class="divider"><div id="ar-disc"><div class="sec-head"><span class="label ink">Discography</span></div><p class="note">Asking MusicBrainz (Deezer if it is busy)…</p></div>
+    const q = encodeURIComponent(name);
+    $('drawer-body').innerHTML = `<div class="top"><span class="poster t3"><img src="/api/library-view/artist-image?name=${q}" alt="" onerror="this.parentNode.remove()"></span><div class="tx">
+        <h2 class="h2">${esc(name)}</h2><p class="plot" id="ar-bio" hidden></p><span class="small faint" id="ar-wiki" hidden></span></div></div>
+      <div id="ar-lib"><p class="note">Reading…</p></div>
+      <div id="ar-disc"><div class="sec-head"><span class="label ink">Discography</span></div><p class="note">Asking MusicBrainz (Deezer if it is busy)…</p></div>
       <div id="ar-rel"></div>
-      <p class="note">Discography from MusicBrainz (the album types Music discovery follows), or from Deezer while MusicBrainz is busy, newest first; an album opens its card in the Add drawer. Related artists come from Deezer, the similarity the music discovery uses, kept to those you have.</p>`;
+      <p class="note">Discography from MusicBrainz (the album types Music discovery follows), or from Deezer while MusicBrainz is busy, newest first; an album opens its card in the Add drawer. Related artists come from Deezer, the similarity the music discovery uses, kept to those you have. The picture comes from Deezer, the bio from Wikipedia.</p>`;
     const alive = () => mine === opening;
+    getJSON('/api/library-view/artist-bio?name=' + q).then(b => {
+      if (!alive() || !b.text) return;
+      const bio = $('ar-bio'); bio.textContent = b.text; bio.hidden = false;
+      if (b.url) { const w = $('ar-wiki'); w.innerHTML = `From <a class="lk" href="${esc(b.url)}" target="_blank" rel="noopener">Wikipedia</a>`; w.hidden = false; }
+    }).catch(() => {}); // a bonus: no error box
     getJSON('/api/library-view/artist?name=' + encodeURIComponent(name)).then(d => {
       if (!alive()) return;
       $('ar-lib').innerHTML = `<div class="sec-head"><span class="label ink">In your library</span><span class="n">${num(d.in_library.length)}</span></div>`
         + (d.in_library.length ? d.in_library.map(albumRow).join('') : '<p class="note">No album of theirs yet.</p>');
       $('ar-lib').querySelectorAll('.lk[data-artist]').forEach(b => b.replaceWith(b.textContent)); // this page already
-      $('ar-rel').innerHTML = d.related.length || d.warning ? `<hr class="divider"><div class="sec-head"><span class="label ink">Related, in your library</span></div>`
+      $('ar-rel').innerHTML = d.related.length || d.warning ? `<div class="sec-head flat"><span class="label ink">Related, in your library</span></div>`
         + (d.warning ? `<p class="note err-text">${esc(d.warning)}</p>` : `<div class="rel-names">${d.related.map(n => `<button type="button" class="lk" data-artist="${esc(n)}">${esc(n)}</button>`).join('')}</div>`) : '';
     }).catch(e => { if (alive()) $('ar-lib').innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; });
     post('/api/library/resolve-album', { artist: name }).then(r => {

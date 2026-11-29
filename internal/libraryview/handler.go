@@ -1,6 +1,7 @@
 package libraryview
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -121,6 +122,15 @@ func Register(mux *http.ServeMux, d Deps) *View {
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"people": people, "cast": cast})
 		})
+		// An artist's picture from Deezer, for an artist the library holds.
+		mux.HandleFunc("GET /api/library-view/artist-image", func(w http.ResponseWriter, r *http.Request) {
+			name := strings.TrimSpace(r.URL.Query().Get("name"))
+			if name == "" || len(name) > 200 || !v.hasArtist(name) {
+				http.Error(w, "no such artist", http.StatusNotFound)
+				return
+			}
+			p.serveImage(w, r, "artist-"+digest(foldName(name)), p.artistImageFetch(name))
+		})
 		// The cover of an album to add, by its MusicBrainz release group (Cover Art Archive) or
 		// its Deezer id (a Deezer search result), cached and pruned like the TMDB search posters.
 		mux.HandleFunc("GET /api/library-view/cover", func(w http.ResponseWriter, r *http.Request) {
@@ -201,6 +211,26 @@ func Register(mux *http.ServeMux, d Deps) *View {
 			return
 		}
 		writeJSON(w, http.StatusOK, page)
+	})
+	// An artist's bio: the opening of their Wikipedia article, found through their Deezer id.
+	mux.HandleFunc("GET /api/library-view/artist-bio", func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimSpace(r.URL.Query().Get("name"))
+		if name == "" || len(name) > 200 || !v.hasArtist(name) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such artist in the library"})
+			return
+		}
+		bio, ok, err := pg.artistBio(r.Context(), name)
+		switch {
+		case err != nil:
+			if !errors.Is(err, context.Canceled) {
+				v.d.Logf("[Library] bio of %s: %v", name, err)
+			}
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": "the bio could not be read; try again in a moment"})
+		case !ok:
+			writeJSON(w, http.StatusOK, ArtistBio{})
+		default:
+			writeJSON(w, http.StatusOK, bio)
+		}
 	})
 	// Which titles of a search the library already holds (the page hides them).
 	mux.HandleFunc("POST /api/library-view/present", func(w http.ResponseWriter, r *http.Request) {

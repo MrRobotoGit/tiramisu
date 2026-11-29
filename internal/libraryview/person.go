@@ -77,6 +77,7 @@ type pages struct {
 	artist map[string]artistEntry
 	raw    map[string]rawEntry // TMDB recommendations
 	deezer *musicimport.Deezer
+	bios   *bioSource
 }
 
 type personEntry struct {

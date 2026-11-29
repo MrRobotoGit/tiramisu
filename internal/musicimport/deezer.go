@@ -18,6 +18,8 @@ type DeezerArtist struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
 	Fans int    `json:"nb_fan"`
+	// Picture is the 500 px image, set by searches.
+	Picture string `json:"picture_big"`
 }
 
 // Deezer reads the public artist endpoints, which need no key. Its related artists
