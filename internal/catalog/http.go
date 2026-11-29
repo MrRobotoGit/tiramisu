@@ -2,9 +2,12 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -127,7 +130,7 @@ func Do(ctx context.Context, client *http.Client, req *http.Request) (*http.Resp
 		}
 
 		if err != nil {
-			lastErr = err
+			lastErr = stripQuery(err)
 			continue
 		}
 
@@ -147,4 +150,18 @@ func Do(ctx context.Context, client *http.Client, req *http.Request) (*http.Resp
 func ReadAll(resp *http.Response) ([]byte, error) {
 	defer resp.Body.Close()
 	return io.ReadAll(resp.Body)
+}
+
+// stripQuery drops the query from a transport error's URL: TMDB takes its api_key
+// there, and these errors reach logs, API responses and MCP transcripts.
+func stripQuery(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		if i := strings.IndexByte(ue.URL, '?'); i >= 0 {
+			cp := *ue
+			cp.URL = ue.URL[:i]
+			return &cp
+		}
+	}
+	return err
 }
