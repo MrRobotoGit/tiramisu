@@ -170,9 +170,10 @@ func (b *realBackend) SearchAlbums(ctx context.Context, text string) ([]musicimp
 	key := mbKey("search", text)
 	v, cached := cacheGet[[]musicimport.ArtistReleaseGroup](&b.mb, key)
 	var err error
-	if cached {
+	// An empty answer is not kept: a day of "nothing" would outlive a fix or a new MusicBrainz entry.
+	if cached && len(v) > 0 {
 		more = v
-	} else if more, err = b.brainz.SearchAlbums(ctx, text, 25); err == nil {
+	} else if more, err = b.brainz.SearchAlbums(ctx, text, 25); err == nil && len(more) > 0 {
 		b.mb.put(key, more)
 	}
 	if err != nil {
@@ -198,7 +199,7 @@ const discTTL = 24 * time.Hour
 
 // discography returns the discography of the artist text names, from a day's cache when it can.
 func (b *realBackend) discography(ctx context.Context, text string) ([]musicimport.ArtistReleaseGroup, string) {
-	key := mbKey("discography", text, strings.Join(b.config().MusicDiscovery.AlbumTypes, ","))
+	key := mbKey("discography-tolerant", text, strings.Join(b.config().MusicDiscovery.AlbumTypes, ","))
 	if groups, ok := cacheGet[[]musicimport.ArtistReleaseGroup](&b.mb, key); ok {
 		return groups, ""
 	}
