@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"tiramisu/internal/catalog/imdbsuggest"
 	"tiramisu/internal/catalog/tmdb"
 	"tiramisu/internal/config"
 	"tiramisu/internal/library"
@@ -21,6 +25,7 @@ import (
 type realBackend struct {
 	config func() *config.Config
 	brainz *musicimport.MusicBrainz // one client: MusicBrainz is rate limited
+	imdb   *imdbsuggest.Client      // typo-tolerant fallback when TMDB's search finds nothing
 	token  string                   // engine-internal token for the loopback Library API
 
 	mb mbCache // MusicBrainz answers, a day each: it often answers 503
@@ -29,12 +34,54 @@ type realBackend struct {
 func (b *realBackend) tmdb() *tmdb.Client { return tmdb.NewClient(b.config().TMDBAPIKey) }
 
 func (b *realBackend) SearchMovies(ctx context.Context, q, y string) ([]tmdb.Movie, error) {
-	return b.tmdb().SearchMovies(ctx, q, y)
+	movies, err := b.tmdb().SearchMovies(ctx, q, y)
+	if err != nil || len(movies) > 0 || b.imdb == nil {
+		return movies, err
+	}
+	// TMDB matches words exactly: one typo finds nothing. IMDb's suggestions forgive it.
+	for _, id := range suggestedIDs(ctx, b.imdb.Suggest, q, y, "movie", "tvMovie") {
+		if found, _, err := b.tmdb().FindByIMDB(ctx, id); err == nil && len(found) > 0 {
+			movies = append(movies, found[0])
+		}
+	}
+	return movies, nil
 }
 
 func (b *realBackend) SearchTV(ctx context.Context, q, y string) ([]tmdb.TVShow, error) {
-	return b.tmdb().SearchTV(ctx, q, y)
+	shows, err := b.tmdb().SearchTV(ctx, q, y)
+	if err != nil || len(shows) > 0 || b.imdb == nil {
+		return shows, err
+	}
+	for _, id := range suggestedIDs(ctx, b.imdb.Suggest, q, y, "tvSeries", "tvMiniSeries") {
+		if _, found, err := b.tmdb().FindByIMDB(ctx, id); err == nil && len(found) > 0 {
+			shows = append(shows, found[0])
+		}
+	}
+	return shows, nil
 }
+
+// suggestedIDs are the IMDb ids of the first maxResolve suggestions of one of kinds (and of
+// year when given). A failing IMDb is no fallback, not an error: the search found nothing.
+func suggestedIDs(ctx context.Context, suggest func(context.Context, string) ([]imdbsuggest.Suggestion, error), q, y string, kinds ...string) []string {
+	got, err := suggest(ctx, q)
+	if err != nil {
+		searchLog.Printf("IMDb suggestions for %q: %v", q, err)
+		return nil
+	}
+	var ids []string
+	for _, s := range got {
+		if len(ids) == maxResolve {
+			break
+		}
+		if !slices.Contains(kinds, s.Kind) || (y != "" && strconv.Itoa(s.Year) != y) {
+			continue
+		}
+		ids = append(ids, s.IMDB)
+	}
+	return ids
+}
+
+var searchLog = log.New(os.Stdout, "[MCPSearch] ", log.LstdFlags)
 
 func (b *realBackend) MovieIMDB(ctx context.Context, id int) (string, error) {
 	return b.tmdb().ExternalIDs(ctx, id)

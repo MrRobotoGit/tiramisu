@@ -421,6 +421,19 @@ func (c *Client) FindTVByIMDB(ctx context.Context, imdbID string) (TVShow, error
 	return result.TVResults[0], nil
 }
 
+// FindByIMDB returns the movies and shows TMDB files under this IMDb id.
+func (c *Client) FindByIMDB(ctx context.Context, imdbID string) ([]Movie, []TVShow, error) {
+	var result struct {
+		Movies []Movie  `json:"movie_results"`
+		Shows  []TVShow `json:"tv_results"`
+	}
+	urlStr := fmt.Sprintf("%s/find/%s?api_key=%s&external_source=imdb_id", baseURL, url.PathEscape(imdbID), c.apiKey)
+	if err := c.getJSON(ctx, urlStr, 1<<20, &result); err != nil {
+		return nil, nil, err
+	}
+	return result.Movies, result.Shows, nil
+}
+
 func (c *Client) fetchDiscoverPage(ctx context.Context, urlStr string) ([]Movie, error) {
 	if err := c.limiter.Wait(ctx); err != nil {
 		return nil, err
