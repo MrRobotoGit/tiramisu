@@ -97,6 +97,8 @@
 .drawer .sw-grab, #drawer-scrim { display: none; }
 .drawer .top { display: flex; gap: 16px; align-items: flex-start; }
 .drawer .top .poster { width: 96px; flex: 0 0 96px; }
+/* A cover starts level with the year line under the title (the title's 29px line and 6px gap). */
+.drawer .top > .poster:not(.face), .drawer .top > .album-cover { margin-top: 35px; }
 .drawer .top .poster.face { aspect-ratio: 1; border-radius: 50%; align-self: center; }
 /* Centred on the name and the bio: a role label above the name is left out. */
 .drawer .top:has(> .tx > .label:first-child) > .poster.face { margin-top: 20px; }
@@ -266,7 +268,6 @@
   .show { align-items: flex-start; }
   .show .sbody { grid-template-columns: 1fr; gap: 8px; }
   .eps { max-width: none; }
-  .album { grid-template-columns: 32px minmax(0, 1fr) auto; }
   .add-albums, .searching #albums { grid-template-columns: minmax(0, 1fr); }
   .album .fm { display: none; }
   .drawer .dh, .drawer .db, .drawer .dback { padding-left: 16px; padding-right: 16px; }
@@ -274,9 +275,24 @@
   .drawer { inset: auto 0 0 0; width: auto; max-height: 88dvh; border-left: 0; border-radius: 14px 14px 0 0; transform: translateY(100%); overscroll-behavior: contain; z-index: 61; padding-bottom: env(safe-area-inset-bottom, 0px); }
   .drawer.open { box-shadow: none; }
   .drawer .sw-grab { display: block; flex: 0 0 4px; margin-top: 10px; }
+  /* What scrolls under the sheet's rounded top fades out instead of being cut. */
+  .drawer::before { content: ''; position: sticky; top: 0; display: block; flex: 0 0 32px; height: 32px; margin-bottom: -32px; background: linear-gradient(var(--panel) 30%, transparent); z-index: 2; pointer-events: none; }
   .drawer .dh { display: none; }
   .drawer .db { padding-top: 16px; }
   #drawer-scrim:not([hidden]) { display: block; }
+  /* A phone reads the drawer's small text at 12-13px and its thumbnails larger. */
+  .drawer .plot, .drawer .who .bio, .drawer .top .small, .drawer .top .lk { font-size: 13px; line-height: 1.45; }
+  .fact .k { font-size: 12px; }
+  .fact .v.mono { font-size: 11px; }
+  .drawer .held { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .drawer .held .nm { font-size: 13px; }
+  .drawer .held .sub { font-size: 12px; }
+  .drawer .crow .cv { width: 48px; height: 48px; flex: 0 0 48px; }
+  .drawer .crow .cv.tall { height: 72px; }
+  .drawer .crow .t span:last-child, .drawer .crow .go { font-size: 12px; }
+  .album { grid-template-columns: 44px minmax(0, 1fr) auto; }
+  .album .cv { width: 44px; height: 44px; }
+  .show .sp { flex: 0 0 44px; width: 44px; height: 66px; }
 }
 </style>
 </head>
@@ -569,10 +585,25 @@
   // ----- drawer -----
   const drawer = $('drawer');
   let opener = null, opening = 0;
+  // The page under an open drawer does not scroll. iOS ignores overflow on the body, so the
+  // body is pinned where it was and put back on close.
+  let lockedY = null;
+  function lockPage() {
+    if (lockedY !== null) return;
+    lockedY = window.scrollY;
+    Object.assign(document.body.style, { position: 'fixed', top: `-${lockedY}px`, left: '0', right: '0' });
+  }
+  function unlockPage() {
+    if (lockedY === null) return;
+    Object.assign(document.body.style, { position: '', top: '', left: '', right: '' });
+    window.scrollTo(0, lockedY);
+    lockedY = null;
+  }
   function closeDrawer() {
     if (!drawer.classList.contains('open')) return;
     drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true');
     $('drawer-scrim').hidden = true;
+    unlockPage();
     opening++; dropSearch();
     opener?.focus();
   }
@@ -633,6 +664,7 @@
     $('drawer-kind').textContent = kind;
     drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false');
     $('drawer-scrim').hidden = false;
+    lockPage();
     $('drawer-body').innerHTML = '<p class="note">Reading…</p>';
     $('drawer-close').focus({ focusVisible: false });
     return ++opening;
