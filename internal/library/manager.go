@@ -383,6 +383,7 @@ func (m *Manager) Add(ctx context.Context, req AddRequest) (*AddResponse, error)
 	if magnet == "" {
 		magnet = BuildMagnet(hash, req.Title, MergeTrackers(DefaultTrackers(), file.Trackers))
 	}
+	magnet = SanitizeMagnet(magnet)
 
 	requestedHash := hash
 	m.uploadReleaseFile(ctx, file, req.Title)
@@ -511,6 +512,9 @@ func (m *Manager) validate(req *AddRequest) (string, string, error) {
 	if !reInfoHash.MatchString(hash) {
 		return "", "", errf(http.StatusBadRequest, "malformed info hash %q", hash)
 	}
+	// Locks, stub names and rows key on hex: a base32 lock taken here and the hex one
+	// taken after the engine answers would invert the order against a hex add.
+	hash = canonicalHashKey(hash)
 
 	if kind == "tv" {
 		if req.Episode <= 0 && req.FileIndex > 0 {
@@ -845,9 +849,11 @@ func (m *Manager) mediaDirs() []string {
 	return dirs
 }
 
-// findByHash returns the stubs already on disk for this info hash. Movie stubs carry the
-// last 8 hash chars, episode stubs the first 8: both conventions predate this API.
+// findByHash returns the stubs on disk that point at this info hash. The hash inside the
+// stub decides: names can carry another release's 8 chars (upgrades, mirrors). The name
+// (movies: last 8 chars, episodes: first 8) is used only for a stub with no hash in it.
 func (m *Manager) findByHash(kind, hash string) ([]AddedFile, error) {
+	hash = canonicalHashKey(hash)
 	dir := m.cfg.MoviesDir
 	suffix := HashSuffix(hash)
 	if kind == "tv" {
@@ -870,10 +876,17 @@ func (m *Manager) findByHash(kind, hash string) ([]AddedFile, error) {
 			// missing stub here means a duplicate add.
 			return err
 		}
-		if info.IsDir() || !strings.HasSuffix(strings.ToLower(path), "_"+suffix+".mkv") {
+		if info.IsDir() || !strings.HasSuffix(strings.ToLower(path), ".mkv") {
 			return nil
 		}
 		st := readStub(path)
+		if st.Hash != "" {
+			if st.Hash != hash {
+				return nil
+			}
+		} else if !strings.HasSuffix(strings.ToLower(path), "_"+suffix+".mkv") {
+			return nil
+		}
 		season, episode := ParseSeasonEpisode(filepath.Base(path))
 		out = append(out, AddedFile{
 			Path: path, FusePath: m.fusePath(path), Size: st.Size,
@@ -904,6 +917,7 @@ func (m *Manager) Remove(ctx context.Context, req RemoveRequest) (*RemoveRespons
 		if !reInfoHash.MatchString(hash) {
 			return nil, errf(http.StatusBadRequest, "malformed info hash %q", hash)
 		}
+		hash = canonicalHashKey(hash)
 		for _, kind := range []string{"movie", "tv"} {
 			found, err := m.findByHash(kind, hash)
 			if err != nil {
