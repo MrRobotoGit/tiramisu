@@ -66,6 +66,7 @@ func (m *Manager) Inspect(ctx context.Context, req InspectRequest) (*InspectResp
 	if magnet == "" {
 		magnet = BuildMagnet(hash, title, MergeTrackers(DefaultTrackers(), file.Trackers))
 	}
+	magnet = SanitizeMagnet(magnet)
 
 	// Held across ownership, add and cleanup, keyed on the canonical spelling so a
 	// base32 magnet and its hex form are one torrent.

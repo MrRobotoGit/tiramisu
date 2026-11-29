@@ -119,6 +119,7 @@ func (m *Manager) AddAudio(ctx context.Context, req AddRequest) (*AudioAddRespon
 	if magnet == "" {
 		magnet = BuildMagnet(hash, intent.Title, MergeTrackers(DefaultTrackers(), file.Trackers))
 	}
+	magnet = SanitizeMagnet(magnet)
 
 	// Locked on the canonical spelling so a base32 magnet and its hex form are one
 	// torrent rather than two lock keys with a window between them.

@@ -2,6 +2,7 @@ package library
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"regexp"
 	"strings"
@@ -39,4 +40,50 @@ func HashFromMagnet(magnet string) string {
 		return ""
 	}
 	return strings.ToLower(m[1])
+}
+
+// SanitizeMagnet keeps only the info hash, the name and the trackers that are safe to
+// announce to. Any other parameter (ws, xs, as, x.pe) makes the engine fetch or dial an
+// address the caller picked, from inside the LAN.
+func SanitizeMagnet(magnet string) string {
+	hash := canonicalHashKey(HashFromMagnet(magnet))
+	if hash == "" {
+		return magnet
+	}
+	q := url.Values{}
+	if i := strings.IndexByte(magnet, '?'); i >= 0 {
+		q, _ = url.ParseQuery(magnet[i+1:])
+	}
+	var trackers []string
+	for _, tr := range q["tr"] {
+		if safeTracker(tr) {
+			trackers = append(trackers, tr)
+		}
+	}
+	return BuildMagnet(hash, q.Get("dn"), MergeTrackers(trackers))
+}
+
+// safeTracker accepts udp/http(s) announce URLs whose host is not loopback, private,
+// link-local or unspecified. A name that resolves to such an address is not caught.
+func safeTracker(tr string) bool {
+	u, err := url.Parse(strings.TrimSpace(tr))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "udp", "http", "https":
+	default:
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+			ip.IsUnspecified() || ip.IsMulticast() {
+			return false
+		}
+	}
+	return true
 }
