@@ -498,6 +498,7 @@ removes entries:
 | `resolve_title` | Title → IMDb id (and TMDB id, first-air date for shows), poster path and plot |
 | `search_releases` | Prowlarr + Torrentio search, gated and scored like the sync; returns a job |
 | `get_job` | Polls a search, add or inspect job |
+| `cancel_job` | Stops a running search or inspect job and frees its slot; adds cannot be cancelled |
 | `add_release` | Files the candidate you chose; TV releases are checked against the show's names |
 | `resolve_album` | Artist → discography (MusicBrainz, Deezer when it is busy), one album, or a free-text search on Deezer (the named artist's discography first); flags what is already in the library |
 | `search_album`, `add_album` | The music sync's own search (lossless only) and filing: MusicBrainz track ids, cue images split per track |
@@ -505,6 +506,7 @@ removes entries:
 | `inspect_torrent`, `add_audio` | A torrent you name, and audiobooks: list its files, file its tracks |
 | `list_library`, `list_gaps` | What the library holds; TV episodes the reaper removed |
 | `remove_entries` | Preview first; removes only with `confirm`, for good or to replace |
+| `check_consistency` | Read-only check of the library against the engine: orphan torrents, stubs pointing to missing torrents, registry drift; fixes nothing |
 | `find_missing_episodes` | Searches a show now, only the seasons with episodes missing |
 | `replace_show_releases` | Blacklists a show's releases and searches every season again; episodes swap only when a new release lands |
 | `remove_show` | Preview first; with `confirm`, removes every episode and blacklists the show |
@@ -607,6 +609,10 @@ curl -s 'http://127.0.0.1:9080/api/pieces?hash=<infohash>' | \
 # Health check and scheduler state
 curl -s http://127.0.0.1:9080/api/health | jq
 curl -s http://127.0.0.1:9080/api/scheduler/status | jq
+
+# Start a sync now (movies, tv, watchlist or music), or ask a running one to stop
+curl -s -X POST http://127.0.0.1:9080/api/scheduler/movies/run
+curl -s -X POST http://127.0.0.1:9080/api/scheduler/movies/stop
 
 # Search indexers by IMDB id, using the Prowlarr credentials from the config.
 # Queries Prowlarr only: the sync engine also queries Torrentio and merges.
