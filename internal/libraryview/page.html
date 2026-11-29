@@ -31,7 +31,7 @@
 .issue .what { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .issue .tx { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .issue .ic { flex: 0 0 32px; width: 32px; height: 48px; display: flex; align-items: center; }
-.issue .ic > span { display: block; width: 32px; height: 100%; border: 1px solid var(--hair); border-radius: 2px; background: var(--well); overflow: hidden; }
+.issue .ic > span { display: block; width: 32px; height: 100%; border-radius: 2px; background: var(--well); overflow: hidden; }
 .issue .ic > span.sq { height: 32px; }
 .issue .ic img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .issue .t { display: flex; align-items: center; gap: 6px; font-weight: 500; }
@@ -53,7 +53,7 @@
 /* films */
 .films { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 16px; }
 .film { display: flex; flex-direction: column; gap: 6px; min-width: 0; cursor: pointer; text-align: left; border: 0; background: none; padding: 0; color: inherit; font: inherit; }
-.poster { display: block; aspect-ratio: 2 / 3; width: 100%; border: 1px solid var(--hair); border-radius: 6px; overflow: hidden; background-color: var(--well); background-size: cover; background-position: center; }
+.poster { display: block; aspect-ratio: 2 / 3; width: 100%; border-radius: 6px; overflow: hidden; background-color: var(--well); background-size: cover; background-position: center; }
 .poster.t1 { background-color: var(--hair); } .poster.t3 { background-color: var(--hair2); }
 .poster { overflow: hidden; }
 .poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -64,7 +64,7 @@
 /* series + music */
 .two { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 40px; align-items: start; }
 .show { display: flex; gap: 12px; align-items: center; padding: 8px 0; }
-.show .sp { flex: 0 0 32px; width: 32px; height: 48px; border: 1px solid var(--hair); border-radius: 2px; background: var(--well); overflow: hidden; }
+.show .sp { flex: 0 0 32px; width: 32px; height: 48px; border-radius: 2px; background: var(--well); overflow: hidden; }
 .show .sp img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .show .sbody { flex: 1; min-width: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 16px; align-items: center; }
 .show .nm { display: flex; align-items: center; gap: 6px; font-weight: 500; }
@@ -80,7 +80,7 @@
 .eplegend span { display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono); font-size: 10px; color: var(--ink3); }
 .eplegend .ep { height: 10px; }
 .album { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 6px 0; }
-.album .cv { width: 32px; height: 32px; border: 1px solid var(--hair); border-radius: 2px; background: var(--well); }
+.album .cv { width: 32px; height: 32px; border-radius: 2px; background: var(--well); }
 .album .na { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .album .al { display: flex; align-items: center; gap: 6px; font-weight: 500; min-width: 0; }
 .album .al > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -97,6 +97,9 @@
 .drawer .sw-grab, #drawer-scrim { display: none; }
 .drawer .top { display: flex; gap: 16px; align-items: flex-start; }
 .drawer .top .poster { width: 96px; flex: 0 0 96px; }
+.drawer .top .poster.face { aspect-ratio: 1; border-radius: 50%; align-self: center; }
+/* Centred on the name and the bio: a role label above the name is left out. */
+.drawer .top:has(> .tx > .label:first-child) > .poster.face { margin-top: 20px; }
 .drawer .top .tx { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* The seasons sit under the cover and the text, full width; many scroll sideways in their box. */
 #add-seasons { margin-top: 16px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -127,7 +130,7 @@
 .drawer .held .nm { font-size: 11px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .drawer .held .sub { font-size: 10px; color: var(--ink3); }
 .drawer .crow { display: flex; align-items: center; gap: 12px; padding: 6px 0; width: 100%; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
-.drawer .crow .cv { width: 32px; height: 32px; flex: 0 0 32px; border: 1px solid var(--hair); border-radius: 2px; background: var(--well); overflow: hidden; }
+.drawer .crow .cv { width: 32px; height: 32px; flex: 0 0 32px; border-radius: 2px; background: var(--well); overflow: hidden; }
 .drawer .crow .cv.tall { height: 48px; }
 .drawer .crow .cv img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .drawer .crow .go { font-size: 11px; font-weight: 500; color: var(--ink2); white-space: nowrap; }
@@ -191,7 +194,7 @@
 .rels-head .mono { white-space: nowrap; }
 .rels-head .spacer { flex: 1; }
 .rels-more { margin-top: 12px; }
-.drawer .album-cover { width: 96px; height: 96px; flex: 0 0 96px; border: 1px solid var(--hair); border-radius: 2px; background: var(--well); overflow: hidden; }
+.drawer .album-cover { width: 96px; height: 96px; flex: 0 0 96px; border-radius: 2px; background: var(--well); overflow: hidden; }
 .drawer .album-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* loading: outlines where the results will be, one lamp per source */
 .srcs { display: block; }
@@ -199,7 +202,7 @@
 .src.done { color: var(--ink2); }
 .src .lamp { width: 7px; height: 7px; flex-basis: 7px; }
 .slot { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.slot .pf { aspect-ratio: 2 / 3; border: 1px solid var(--hair); border-radius: 6px; }
+.slot .pf { aspect-ratio: 2 / 3; border-radius: 6px; }
 .bar { display: block; height: 8px; background: var(--hair); border-radius: 1px; }
 .bar.s { height: 6px; }
 .sec-group { display: flex; align-items: center; gap: 10px; margin-bottom: -20px; }
@@ -1233,8 +1236,9 @@
         <span class="nm">${esc(h.title)}</span><span class="sub">${esc(join(h.year, h.role))}</span></button>`).join('');
     const toAdd = d.to_add.map((c, i) => crow(c.title, join(c.year, kindTxt[c.kind], c.role), `data-credit="${i}"`, tmdbImg(c.poster), true));
     $('drawer-body').innerHTML = `
-      <div class="who"><span class="label">${esc(d.known_for || 'Person')}</span><h2 class="h2">${esc(d.name)}</h2>
-        <span class="small faint">${esc(join(life, d.place))}</span>${d.bio ? `<p class="bio">${esc(d.bio)}</p>` : ''}</div>
+      <div class="top">${d.photo ? `<span class="poster t3 face">${tmdbImg(d.photo).replace('onerror="this.remove()"', 'onerror="this.parentNode.remove()"')}</span>` : ''}<div class="tx">
+        <span class="label">${esc(d.known_for || 'Person')}</span><h2 class="h2">${esc(d.name)}</h2>
+        <span class="small faint">${esc(join(life, d.place))}</span>${d.bio ? `<p class="plot">${esc(d.bio)}</p>` : ''}</div></div>
       <div><div class="sec-head"><span class="label ink">In your library</span><span class="n">${num(d.in_library.length)}</span></div>
         ${held ? `<div class="held">${held}</div>` : '<p class="note">Nothing of theirs yet.</p>'}</div>
       <div><div class="sec-head"><span class="label ink">Not in your library</span><span class="n">${num(d.to_add.length)}</span></div>
@@ -1282,7 +1286,7 @@
     const mine = openDrawer('Artist', from);
     here = { label: name, open: () => openArtist(name) };
     const q = encodeURIComponent(name);
-    $('drawer-body').innerHTML = `<div class="top"><span class="poster t3"><img src="/api/library-view/artist-image?name=${q}" alt="" onerror="this.parentNode.remove()"></span><div class="tx">
+    $('drawer-body').innerHTML = `<div class="top"><span class="poster t3 face"><img src="/api/library-view/artist-image?name=${q}" alt="" onerror="this.parentNode.remove()"></span><div class="tx">
         <h2 class="h2">${esc(name)}</h2><p class="plot" id="ar-bio" hidden></p><span class="small faint" id="ar-wiki" hidden></span></div></div>
       <div id="ar-lib"><p class="note">Reading…</p></div>
       <div id="ar-disc"><div class="sec-head"><span class="label ink">Discography</span></div><p class="note">Asking MusicBrainz (Deezer if it is busy)…</p></div>

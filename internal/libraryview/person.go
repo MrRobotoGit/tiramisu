@@ -29,6 +29,7 @@ type PersonPage struct {
 	Died      string      `json:"died,omitempty"`
 	Place     string      `json:"place,omitempty"`
 	Bio       string      `json:"bio,omitempty"`
+	Photo     string      `json:"photo,omitempty"` // TMDB profile path
 	InLibrary []HeldTitle `json:"in_library"`
 	ToAdd     []CreditRow `json:"to_add"`
 }
@@ -107,7 +108,7 @@ func (pg *pages) getPerson(id int) (personEntry, bool) {
 	if pg.store == nil {
 		return personEntry{}, false
 	}
-	data, ok := pg.store.CacheGet("tmdb-person:"+strconv.Itoa(id), pageTTL)
+	data, ok := pg.store.CacheGet("tmdb-person2:"+strconv.Itoa(id), pageTTL)
 	var sp storedPerson
 	if !ok || json.Unmarshal(data, &sp) != nil || sp.Person == nil {
 		return personEntry{}, false
@@ -124,7 +125,7 @@ func (pg *pages) putPerson(id int, e personEntry, raw []tmdb.PersonCredit) {
 	pg.mu.Unlock()
 	if pg.store != nil {
 		if data, err := json.Marshal(storedPerson{Person: e.p, Credits: raw}); err == nil {
-			pg.store.CachePut("tmdb-person:"+strconv.Itoa(id), data)
+			pg.store.CachePut("tmdb-person2:"+strconv.Itoa(id), data)
 		}
 	}
 }
@@ -151,7 +152,7 @@ func (v *View) Person(ctx context.Context, p *posters, pg *pages, id int) (*Pers
 	idx := v.idx
 	v.mu.Unlock()
 	out := &PersonPage{ID: e.p.ID, Name: e.p.Name, KnownFor: e.p.KnownFor, Place: e.p.PlaceOfBirth,
-		Bio: e.p.Biography, Born: yearStr(e.p.Birthday), Died: yearStr(e.p.Deathday),
+		Bio: e.p.Biography, Photo: e.p.ProfilePath, Born: yearStr(e.p.Birthday), Died: yearStr(e.p.Deathday),
 		InLibrary: []HeldTitle{}, ToAdd: []CreditRow{}}
 	films, shows := heldByName(idx)
 	role := func(c credited) string { return strings.Join(c.roles, ", ") }

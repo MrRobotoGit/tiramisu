@@ -719,6 +719,7 @@ type Person struct {
 	Deathday     string `json:"deathday"`
 	PlaceOfBirth string `json:"place_of_birth"`
 	Biography    string `json:"biography"`
+	ProfilePath  string `json:"profile_path"`
 }
 
 // PersonCredit is one title someone is credited on, as an actor (Character) or crew (Job).
