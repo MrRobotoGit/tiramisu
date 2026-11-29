@@ -405,8 +405,9 @@ http://<your-pi-ip>:9080/library
 - **Names are links.** A film's director and first billed actors, a series' creators and
   an album's artist open their page in the same panel: what the library holds of theirs,
   then what it does not (the TMDB filmography, or the discography and the related
-  artists you already have). An artist's page opens with their Deezer picture and the
-  start of their Wikipedia article, found through their Deezer id. A title you do not
+  artists you already have). A person's page opens with their TMDB photo and
+  biography, an artist's with their Deezer picture and the start of their Wikipedia
+  article, found through their Deezer id. A title you do not
   hold opens its card in the Add panel; **‹** goes back.
 - **More like this.** At the foot of a film's or series' panel, TMDB's recommendations:
   the ones you hold first, then the others, each opening its card. How good they are
