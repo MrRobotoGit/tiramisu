@@ -340,16 +340,81 @@ func (m *MusicBrainz) SearchAlbums(ctx context.Context, text string, limit int) 
 	// Lower case: MusicBrainz matches case-insensitively, and AND/OR/NOT typed in capitals
 	// would otherwise be read as operators.
 	words := strings.Fields(strings.ToLower(text))
-	for i, w := range words {
-		words[i] = luceneEscape(w)
-	}
 	if len(words) == 0 {
 		return nil, nil
 	}
-	// Every word must match, in the title or in the artist: "dune part two" is not "America Part Two".
-	q := strings.Join(words, " AND ")
-	groups, _, err := m.releaseGroupPage(ctx, fmt.Sprintf("(releasegroup:(%s) OR artist:(%s)) AND primarytype:album", q, q), limit, 0)
+	groups, _, err := m.releaseGroupPage(ctx, albumQuery(words, false), limit, 0)
+	if err != nil || len(groups) > 0 {
+		return groups, err
+	}
+	// Nothing exact: one misspelt letter ("pip millet" for Pip Millett) is a typo, not a miss.
+	groups, _, err = m.releaseGroupPage(ctx, albumQuery(words, true), limit, 0)
 	return groups, err
+}
+
+// albumQuery requires every word, in the title or in the artist: "dune part two" is not
+// "America Part Two". fuzzy lets each word differ by its typoBudget.
+func albumQuery(words []string, fuzzy bool) string {
+	q := strings.Join(queryTerms(words, fuzzy), " AND ")
+	return fmt.Sprintf("(releasegroup:(%s) OR artist:(%s)) AND primarytype:album", q, q)
+}
+
+func queryTerms(words []string, fuzzy bool) []string {
+	terms := make([]string, len(words))
+	for i, w := range words {
+		terms[i] = luceneEscape(w)
+		if n := typoBudget(w); fuzzy && n > 0 {
+			terms[i] += fmt.Sprintf("~%d", n)
+		}
+	}
+	return terms
+}
+
+// typoBudget is the edits a typed word may differ by: none under four letters, where one
+// edit makes another word, one up to seven, two from eight.
+func typoBudget(w string) int {
+	switch n := len([]rune(w)); {
+	case n >= 8:
+		return 2
+	case n >= 4:
+		return 1
+	}
+	return 0
+}
+
+// sameNameTolerant says whether typed names candidate, word for word, each word within its typoBudget.
+func sameNameTolerant(typed, candidate string) bool {
+	a, b := strings.Fields(strings.ToLower(typed)), strings.Fields(strings.ToLower(candidate))
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if editDistance(a[i], b[i]) > typoBudget(a[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func editDistance(a, b string) int {
+	x, y := []rune(a), []rune(b)
+	prev := make([]int, len(y)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(x); i++ {
+		cur := make([]int, len(y)+1)
+		cur[0] = i
+		for j := 1; j <= len(y); j++ {
+			cost := 1
+			if x[i-1] == y[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(y)]
 }
 
 // luceneEscape neutralises the query syntax of MusicBrainz's search in user text.
@@ -519,13 +584,30 @@ func (m *MusicBrainz) ArtistAlbumsPage(ctx context.Context, artistMBID string, t
 	return groups, err
 }
 
-// ArtistNamed finds the artist whose name is exactly name (case aside): a search box's words
-// are an artist only when they are its whole name, "radiohead" yes, "radiohead covers" no.
+// ArtistNamed finds the artist whose name is name (case aside): a search box's words are an
+// artist only when they are its whole name, "radiohead" yes, "radiohead covers" no. With no
+// exact name, a typo per word is allowed: "pip millet" is Pip Millett.
 func (m *MusicBrainz) ArtistNamed(ctx context.Context, name string) (string, bool, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", false, nil
 	}
+	exact := fmt.Sprintf(`artist:"%s"`, strings.ReplaceAll(name, `"`, " "))
+	id, ok, err := m.artistMatching(ctx, exact, func(n string) bool { return strings.EqualFold(n, name) })
+	if err != nil || ok {
+		return id, ok, err
+	}
+	words := strings.Fields(strings.ToLower(name))
+	fuzzy := "artist:(" + strings.Join(queryTerms(words, true), " AND ") + ")"
+	if fuzzy == "artist:("+strings.Join(queryTerms(words, false), " AND ")+")" {
+		return "", false, nil // every word too short for a typo: the exact search was the answer
+	}
+	return m.artistMatching(ctx, fuzzy, func(n string) bool { return sameNameTolerant(name, n) })
+}
+
+// artistMatching returns the best-scored artist the query finds whose name passes match:
+// MusicBrainz ranks the well-known homonym first.
+func (m *MusicBrainz) artistMatching(ctx context.Context, query string, match func(string) bool) (string, bool, error) {
 	var result struct {
 		Artists []struct {
 			ID    string `json:"id"`
@@ -533,13 +615,11 @@ func (m *MusicBrainz) ArtistNamed(ctx context.Context, name string) (string, boo
 			Score int    `json:"score"`
 		} `json:"artists"`
 	}
-	query := fmt.Sprintf(`artist:"%s"`, strings.ReplaceAll(name, `"`, " "))
 	if err := m.get(ctx, "/artist", url.Values{"query": {query}, "limit": {"5"}}, &result); err != nil {
 		return "", false, err
 	}
-	// The best-scored exact name: MusicBrainz ranks the well-known homonym first.
 	for _, a := range result.Artists {
-		if a.ID != "" && strings.EqualFold(strings.TrimSpace(a.Name), name) {
+		if a.ID != "" && match(strings.TrimSpace(a.Name)) {
 			return a.ID, true, nil
 		}
 	}
