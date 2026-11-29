@@ -388,7 +388,7 @@ http://<your-pi-ip>:9080/library
   peers.
 - **Needs attention.** Films whose swarm stopped answering, and series with episodes
   missing between the ones on disk or removed for lack of peers.
-- **A film** opens a panel with its release, size and bitrate, swarm checks and SSD
+- **A film** opens a panel with TMDB's plot and first billed actors, its release, size and bitrate, swarm checks and SSD
   warmup, and three actions: **Open in Plex** (or Jellyfin, whichever is configured),
   **Replace release** (blacklists the release and runs the movie sync for another) and
   **Remove** (blacklists it for good).
@@ -402,8 +402,8 @@ http://<your-pi-ip>:9080/library
   actions: **Open in Plex**, **Replace release** (removes its tracks and opens the album's
   releases, searched with the music sync's rules) and **Remove**. Music has no blacklist:
   the music sync can add a removed album again.
-- **Names are links.** A film's director and first billed actors, a series' creators and
-  an album's artist open their page in the same panel: what the library holds of theirs,
+- **Names are links.** A film's director, a series' creators, the first billed actors
+  of both and an album's artist open their page in the same panel: what the library holds of theirs,
   then what it does not (the TMDB filmography, or the discography and the related
   artists you already have). A person's page opens with their TMDB photo and
   biography, an artist's with their Deezer picture and the start of their Wikipedia
