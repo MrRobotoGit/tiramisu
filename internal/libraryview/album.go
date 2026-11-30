@@ -12,6 +12,7 @@ type AlbumDetail struct {
 	Release   string `json:"release"` // the torrent's name, or its folder for the album
 	Torrents  int    `json:"torrents"`
 	Size      int64  `json:"size"`
+	Failures  int64  `json:"failures,omitempty"`   // failed checks of its torrents
 	FirstFail int64  `json:"first_fail,omitempty"` // unix seconds
 	LastFail  int64  `json:"last_fail,omitempty"`
 	OpenIn    string `json:"open_in,omitempty"`
@@ -31,7 +32,7 @@ func (v *View) AlbumDetail(artist, album string) (*AlbumDetail, bool, error) {
 		return nil, false, nil
 	}
 	d := &AlbumDetail{Folder: x.folder, Release: x.source, Torrents: len(x.hashes), Size: x.size,
-		FirstFail: x.firstFail / 1e9, LastFail: x.lastFail / 1e9}
+		Failures: x.failChecks(), FirstFail: x.firstFail / 1e9, LastFail: x.lastFail / 1e9}
 	for _, a := range idx.albums {
 		if a.Artist == artist && a.Album == album {
 			d.Album = a

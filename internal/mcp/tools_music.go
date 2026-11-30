@@ -341,6 +341,8 @@ type AlbumCandidate struct {
 	Name    string `json:"name"`
 	SizeMB  int64  `json:"size_mb"`
 	Seeders int    `json:"seeders"`
+	// NoPeers: an add in the last hours got no metadata from its swarm; listed last.
+	NoPeers bool `json:"no_peers,omitempty"`
 }
 
 type AlbumSearchView struct {
@@ -355,6 +357,53 @@ type AlbumSearchView struct {
 type AlbumAdded struct {
 	AlreadyPresent bool     `json:"already_present"`
 	Files          []string `json:"files"`
+	// Hash is the release filed: another candidate when the chosen one had no peers.
+	Hash    string           `json:"hash"`
+	Name    string           `json:"name"`
+	Skipped []SkippedRelease `json:"skipped,omitempty"`
+}
+
+// SkippedRelease is a candidate whose swarm sent no metadata: the add moved on.
+type SkippedRelease struct {
+	Hash string `json:"hash"`
+	Name string `json:"name"`
+}
+
+// maxAlbumTries bounds an add to the chosen release and two fallbacks: each waits a minute.
+const maxAlbumTries = 3
+
+// deadReleases remembers the candidates that sent no metadata, for a few hours: the
+// next search lists them last, an add does not fall back on them.
+type deadReleases struct {
+	mu sync.Mutex
+	at map[string]time.Time
+}
+
+const deadReleaseTTL = 6 * time.Hour
+
+func (d *deadReleases) mark(hash string, dead bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.at == nil {
+		d.at = map[string]time.Time{}
+	}
+	for h, t := range d.at {
+		if time.Since(t) > deadReleaseTTL {
+			delete(d.at, h)
+		}
+	}
+	if dead {
+		d.at[strings.ToLower(hash)] = time.Now()
+	} else {
+		delete(d.at, strings.ToLower(hash))
+	}
+}
+
+func (d *deadReleases) has(hash string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	t, ok := d.at[strings.ToLower(hash)]
+	return ok && time.Since(t) <= deadReleaseTTL
 }
 
 // albumJob is what add_album needs from the search that found the release.
@@ -388,7 +437,7 @@ func (s *server) registerMusic(srv *sdk.Server) {
 	}, s.splitPack)
 	sdk.AddTool(srv, &sdk.Tool{
 		Name:        "add_album",
-		Description: "File the album release the user chose, exactly as the music sync would: MusicBrainz track ids, library naming, cue images split per track. Returns a job_id.",
+		Description: "File the album release the user chose, exactly as the music sync would: MusicBrainz track ids, library naming, cue images split per track. If the chosen release's swarm sends no metadata, the next candidates are tried in turn (up to two): the job's album_added names the release filed and the ones skipped. Returns a job_id.",
 	}, s.addAlbum)
 }
 
@@ -510,7 +559,13 @@ func (s *server) addAlbum(ctx context.Context, _ *sdk.CallToolRequest, in AddAlb
 	if chosen == nil {
 		return errResult(fmt.Errorf("hash %s is not among that search's candidates", in.Hash)), JobStarted{}, nil
 	}
-	cand := *chosen
+	// The chosen release first, then the next candidates in rank order, if its swarm is dead.
+	tries := []musicimport.Candidate{*chosen}
+	for _, c := range aj.Candidates {
+		if len(tries) < maxAlbumTries && !strings.EqualFold(c.Hash, chosen.Hash) && !s.dead.has(c.Hash) {
+			tries = append(tries, c)
+		}
+	}
 	job, err := s.jobs.Start("add_album", func(ctx context.Context) (any, error) {
 		artist, album, rgID := aj.Artist, aj.Album, aj.RGID
 		if rgID == "" { // MusicBrainz was busy during the search
@@ -523,15 +578,28 @@ func (s *server) addAlbum(ctx context.Context, _ *sdk.CallToolRequest, in AddAlb
 			}
 			artist, album, rgID = id.artist, id.album, id.rgID
 		}
-		res, err := s.deps.Backend.AddAlbum(ctx, artist, album, rgID, cand)
-		if err != nil {
-			return nil, err
+		var skipped []SkippedRelease
+		for _, cand := range tries {
+			res, err := s.deps.Backend.AddAlbum(ctx, artist, album, rgID, cand)
+			if errors.Is(err, musicimport.ErrNoMetadata) && ctx.Err() == nil {
+				s.dead.mark(cand.Hash, true)
+				skipped = append(skipped, SkippedRelease{Hash: cand.Hash, Name: cand.Title})
+				continue
+			}
+			if err != nil {
+				if len(skipped) > 0 {
+					return nil, fmt.Errorf("%d release(s) had no peers, then %w", len(skipped), err)
+				}
+				return nil, err
+			}
+			s.dead.mark(cand.Hash, false)
+			added := &AlbumAdded{AlreadyPresent: res.AlreadyPresent, Files: []string{}, Hash: cand.Hash, Name: cand.Title, Skipped: skipped}
+			for _, f := range res.Files {
+				added.Files = append(added.Files, f.Path)
+			}
+			return added, nil
 		}
-		added := &AlbumAdded{AlreadyPresent: res.AlreadyPresent, Files: []string{}}
-		for _, f := range res.Files {
-			added.Files = append(added.Files, f.Path)
-		}
-		return added, nil
+		return nil, fmt.Errorf("%s / %s: no peer sent the metadata of %d release(s) in a minute each, their swarms look dead: search again later or pick another", artist, album, len(skipped))
 	})
 	if err != nil {
 		return errResult(err), JobStarted{}, nil
@@ -581,11 +649,12 @@ func (s *server) checkReleaseGroup(ctx context.Context, artist, album, rgID stri
 	return "", nil
 }
 
-func albumView(aj *albumJob) *AlbumSearchView {
+func (s *server) albumView(aj *albumJob) *AlbumSearchView {
 	v := &AlbumSearchView{Artist: aj.Artist, Album: aj.Album, RGID: aj.RGID, Candidates: []AlbumCandidate{}, Warning: aj.Warning}
 	for _, c := range aj.Candidates {
-		v.Candidates = append(v.Candidates, AlbumCandidate{Hash: c.Hash, Name: c.Title, SizeMB: c.Size >> 20, Seeders: c.Seeders})
+		v.Candidates = append(v.Candidates, AlbumCandidate{Hash: c.Hash, Name: c.Title, SizeMB: c.Size >> 20, Seeders: c.Seeders, NoPeers: s.dead.has(c.Hash)})
 	}
+	sort.SliceStable(v.Candidates, func(i, j int) bool { return !v.Candidates[i].NoPeers && v.Candidates[j].NoPeers })
 	return v
 }
 

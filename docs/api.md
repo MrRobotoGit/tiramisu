@@ -215,6 +215,8 @@ curl -s -X POST -d '{"type":"tv","imdb":"tt…","tmdb_id":12345,"seasons":[2]}' 
 # sync's own search (lossless only, seeder floor and size cap from Music discovery)
 curl -s -X POST -d '{"query":"dune part two"}' http://127.0.0.1:9080/api/library/resolve-album
 curl -s -X POST -d '{"artist":"Hans Zimmer","album":"Dune: Part Two","rg_id":"<rg_id>"}' http://127.0.0.1:9080/api/library/search-album
+# add-album moves on to the next candidates (up to two) when the chosen release's swarm
+# sends no metadata; the job's album_added names the release filed and those skipped
 curl -s -X POST -d '{"job_id":"<job_id>","hash":"<candidate hash>"}' http://127.0.0.1:9080/api/library/add-album
 
 # A discography torrent filed as one album (add-album then fails with "is already

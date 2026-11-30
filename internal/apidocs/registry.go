@@ -297,7 +297,7 @@ var Groups = []Group{
 		{
 			Method: "POST", Path: "/api/library/search-album", Summary: "Search the releases of an album",
 			Desc: "Starts a job with the music sync's own search: Prowlarr, lossless only (FLAC), seeder floor and size cap from Music discovery. " +
-				"The job's album holds the candidates; a warning means rg_id may name another album, and an rg_id MusicBrainz does not know fails the job. Without rg_id, if MusicBrainz is busy the candidates still come with a warning and add-album identifies the album. MCP: search_album.",
+				"The job's album holds the candidates; a warning means rg_id may name another album, and an rg_id MusicBrainz does not know fails the job. Without rg_id, if MusicBrainz is busy the candidates still come with a warning and add-album identifies the album. A candidate with no_peers sent no metadata to an add in the last hours and is listed last. MCP: search_album.",
 			ParamsIn: "body",
 			Params: []Param{
 				{"artist", "string", true, "From resolve-album"},
@@ -311,7 +311,7 @@ var Groups = []Group{
 		},
 		{
 			Method: "POST", Path: "/api/library/add-album", Summary: "Add the album release chosen from a search",
-			Desc:     "Files it as the music sync would: MusicBrainz track ids, library naming, cue images split per track. Starts a job; its album_added lists the files. MCP: add_album.",
+			Desc:     "Files it as the music sync would: MusicBrainz track ids, library naming, cue images split per track. If the chosen release's swarm sends no metadata in a minute, the next candidates are tried in turn (up to two). Starts a job; its album_added lists the files, the release filed (hash, name) and the ones skipped. MCP: add_album.",
 			ParamsIn: "body",
 			Params: []Param{
 				{"job_id", "string", true, "The search-album job"},

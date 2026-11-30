@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -49,6 +50,9 @@ type AddResult struct {
 		Path  string `json:"path"`
 	} `json:"files"`
 }
+
+// ErrNoMetadata is a torrent whose swarm sent no metadata in the library's wait.
+var ErrNoMetadata = errors.New("no peer sent the torrent's metadata")
 
 // Tiramisu talks to the Library API.
 type Tiramisu struct {
@@ -252,6 +256,9 @@ func (t *Tiramisu) do(ctx context.Context, method, path string, payload, out int
 			Error string `json:"error"`
 		}
 		_ = json.NewDecoder(response.Body).Decode(&apiError)
+		if response.StatusCode == http.StatusGatewayTimeout { // the library answers 504 only for a metadata wait
+			return fmt.Errorf("library %s: %w (%s)", path, ErrNoMetadata, apiError.Error)
+		}
 		return fmt.Errorf("library %s: status %d: %s", path, response.StatusCode, apiError.Error)
 	}
 	if out == nil {

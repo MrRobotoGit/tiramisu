@@ -538,8 +538,18 @@ func (v *View) build() (*Overview, *index, error) {
 	ov.Counts.Tracks, ov.Counts.Albums, ov.Counts.Artists = tracks, len(albums), artists
 	for _, a := range albums {
 		if a.Failing > 0 {
-			ov.Issues = append(ov.Issues, Issue{Kind: "failing", Title: a.Album, Sub: a.Artist,
-				Why: fmt.Sprintf("%d of %d tracks failed to play", a.Failing, a.Tracks)})
+			why := "No peers send data"
+			if x := albumX[albumKey(a.Artist, a.Album)]; x != nil {
+				n := x.failChecks()
+				why = fmt.Sprintf("No peers send data: %d failed check%s", n, map[bool]string{true: "", false: "s"}[n == 1])
+				if x.firstFail > 0 {
+					why += " since " + time.Unix(0, x.firstFail).Format("2 Jan")
+				}
+			}
+			if a.Failing < a.Tracks {
+				why += fmt.Sprintf(" · %d of %d tracks", a.Failing, a.Tracks)
+			}
+			ov.Issues = append(ov.Issues, Issue{Kind: "failing", Title: a.Album, Sub: a.Artist, Why: why})
 		}
 	}
 	ov.Albums = albums[:min(len(albums), recentAlbums)]
@@ -556,8 +566,16 @@ type albumExtra struct {
 	source    string // the release's folder in the torrent
 	size      int64
 	hashes    map[string]bool
+	fails     map[string]int64 // failed checks per torrent: every track of one carries its count
 	firstFail int64
 	lastFail  int64
+}
+
+func (x *albumExtra) failChecks() (n int64) {
+	for _, c := range x.fails {
+		n += c
+	}
+	return n
 }
 
 func albumKey(artist, album string) string { return artist + "\x00" + album }
@@ -585,7 +603,7 @@ func (v *View) music(now time.Time) ([]Album, map[string]*albumExtra, int, int, 
 			if a == nil {
 				a = &Album{Artist: artist, Album: album, Year: year, Format: format}
 				byKey[k] = a
-				extra[k] = &albumExtra{folder: artist + "/" + album, hashes: map[string]bool{},
+				extra[k] = &albumExtra{folder: artist + "/" + album, hashes: map[string]bool{}, fails: map[string]int64{},
 					source: strings.Split(filepath.ToSlash(it.SourcePath), "/")[0]}
 			}
 			x := extra[k]
@@ -594,6 +612,7 @@ func (v *View) music(now time.Time) ([]Album, map[string]*albumExtra, int, int, 
 				x.hashes[strings.ToLower(it.Hash)] = true
 			}
 			if it.FailCount > 0 {
+				x.fails[strings.ToLower(it.Hash)] = it.FailCount
 				if x.firstFail == 0 || it.FirstFailNS < x.firstFail {
 					x.firstFail = it.FirstFailNS
 				}

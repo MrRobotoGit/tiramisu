@@ -590,9 +590,10 @@
       const ov = await getJSON('/api/library-view/overview' + (fresh ? '?fresh=1' : ''));
       if (mine !== loads) return; // a later load (after an action) won
       state.ov = ov;
+      // A search or a sort keeps its lists on screen until relist replaces them.
+      if (state.q || state.sort !== 'added') { relist(); return; }
       for (const k of ['films', 'shows', 'albums']) { gen[k]++; busy[k] = false; state.lists[k] = null; }
       render();
-      if (state.q || state.sort !== 'added') relist();
     } catch (e) { if (mine === loads) showError(e); }
   }
   function showError(e) {
@@ -976,23 +977,27 @@
   // held is set from the server, which checks the whole library (films by IMDb id).
   const inLibrary = t => !!t.held;
   let addAbort = null;
-  async function searchAdd(q) {
+  // quiet: the results on screen stay until the new ones arrive (a refresh after an add).
+  async function searchAdd(q, quiet) {
+    if (quiet && (add.busy || q.length < 3)) quiet = false;
     const g = ++add.gen;
     addAbort?.abort();
     addAbort = new AbortController();
     const signal = addAbort.signal, ask = (url, body) => getJSON(url, { method: 'POST', signal, headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    add.q = q; add.titles = []; add.albums = []; add.err = ''; add.busy = q.length >= 3;
-    add.srcs = [{ name: 'TMDB films', n: null }, { name: 'TMDB series', n: null }, { name: 'MusicBrainz', n: null }];
-    if (q.length < 3) { renderAdd(); return; }
-    add.t0 = Date.now();
-    renderAdd();
-    const tick = setInterval(() => {
-      if (g !== add.gen || !add.busy) { clearInterval(tick); return; }
-      renderSrcs();
-    }, 1000);
+    const srcs = [{ name: 'TMDB films', n: null }, { name: 'TMDB series', n: null }, { name: 'MusicBrainz', n: null }];
+    if (!quiet) {
+      add.q = q; add.titles = []; add.albums = []; add.err = ''; add.busy = q.length >= 3; add.srcs = srcs;
+      if (q.length < 3) { renderAdd(); return; }
+      add.t0 = Date.now();
+      renderAdd();
+      const tick = setInterval(() => {
+        if (g !== add.gen || !add.busy) { clearInterval(tick); return; }
+        renderSrcs();
+      }, 1000);
+    }
     // Each source reports as it answers: its lamp fills with the count.
-    const track = (i, pr, count) => pr.then(v => { if (g === add.gen) { add.srcs[i].n = count(v); renderSrcs(); } return v; },
-      e => { if (g === add.gen) { add.srcs[i].n = -1; renderSrcs(); } throw e; });
+    const track = (i, pr, count) => pr.then(v => { if (g === add.gen) { srcs[i].n = count(v); renderSrcs(); } return v; },
+      e => { if (g === add.gen) { srcs[i].n = -1; renderSrcs(); } throw e; });
     const tries = await Promise.allSettled([
       track(0, ask('/api/library/resolve-title', { query: q, type: 'movie' }), v => v.results.length),
       track(1, ask('/api/library/resolve-title', { query: q, type: 'tv' }), v => v.results.length),
@@ -1284,11 +1289,11 @@
     if (!job || !alive()) return;
     if (job.status !== 'done') { $('rels').innerHTML = `<p class="note err-text">The search failed: ${esc(job.error || job.status)}</p>`; return; }
     const v = job.album, list = (v.candidates || []).map(c => Object.assign(c, { size_gb: c.size_mb / 1024 }));
-    const fmt = { tags: () => ['FLAC'], meta: c => `${c.size_mb >= 1024 ? (c.size_mb / 1024).toFixed(1) + ' GB' : c.size_mb + ' MB'} · ${c.seeders} seeders` };
+    const fmt = { tags: () => ['FLAC'], out: c => c.no_peers ? ['No peers'] : [], meta: c => `${c.size_mb >= 1024 ? (c.size_mb / 1024).toFixed(1) + ' GB' : c.size_mb + ' MB'} · ${c.seeders} seeders` };
     $('rels').innerHTML = `<div class="rels-head"><span class="label ink">Releases</span><span class="mono faint small">${num(list.length)} found · lossless only</span></div>`
       + releaseGraph({ complete: true }, list.length, null, false, true)
       + (v.warning ? `<p class="note err-text">${esc(v.warning)}</p>` : '')
-      + (list.length ? releaseRows(list, true, true, fmt) : '<p class="note">No lossless release passes the music sync\'s rules: an album out only as MP3 cannot be added.</p>');
+      + (list.length ? releaseRows(list, !list[0].no_peers, true, fmt) : '<p class="note">No lossless release passes the music sync\'s rules: an album out only as MP3 cannot be added.</p>');
     $('rels').querySelectorAll('[data-pick]').forEach(b => b.onclick = () => addPicked(b, '/api/library/add-album', { job_id: job.job_id, hash: b.dataset.pick }, `${a.artist} – ${a.title}`));
   }
   async function addPicked(btn, url, body, title) {
@@ -1300,11 +1305,19 @@
       const j = await pollJob(job_id, () => true);
       if (j.status !== 'done') throw new Error(j.error || j.status);
       const files = j.add ? (j.add.files || []).length : j.album_added ? (j.album_added.files || []).length : 0;
-      btn.textContent = 'Added';
-      feedback(btn, 'ok', `${title} added`, j.album_added && j.album_added.already_present ? 'It was already in the library.' : `${files} file${files === 1 ? '' : 's'} written · the media server is rescanning.`);
-      load(true); searchAdd(add.q);
+      const ad = j.album_added, skipped = (ad && ad.skipped) || [];
+      // The chosen release's swarm may have been dead: the add moved on to the next candidate.
+      const pick = h => [...all].find(b => b.dataset.pick === h);
+      skipped.forEach(r => { const b = pick(r.hash); if (b) b.textContent = 'No peers'; });
+      const done = (ad && ad.hash && pick(ad.hash)) || btn;
+      done.textContent = 'Added';
+      const swap = skipped.length ? `${skipped.length === 1 ? 'The chosen release had' : `${skipped.length} releases had`} no peers: ${ad.name} was added instead. ` : '';
+      feedback(btn, 'ok', `${title} added`, swap + (ad && ad.already_present ? 'It was already in the library.' : `${files} file${files === 1 ? '' : 's'} written · the media server is rescanning.`));
+      load(true); searchAdd(add.q, true);
     } catch (e) {
       all.forEach(b => b.disabled = false); btn.textContent = 'Add';
+      // Every swarm tried was dead: the chosen one stays marked, a second click would wait again.
+      if (/no peer sent the metadata/.test(e.message || '')) { btn.textContent = 'No peers'; btn.disabled = true; }
       const fb = feedback(btn, 'err', `Could not add ${title}`, e.message);
       // A discography filed as one album holds this album's tracks: refile it album by album.
       const m = /audio projection source conflict: ([0-9a-f]{40}):\d+ is already projected/.exec(e.message || '');
@@ -1329,7 +1342,7 @@
         row.remove();
         feedback(btn, bad.length ? 'err' : 'ok', bad.length ? `${albums.length - bad.length} of ${albums.length} albums refiled` : `${albums.length} albums refiled`,
           albums.map(a => a.error ? `${a.title}: ${a.error}` : `${a.title} · ${a.tracks} tracks`).join(' · '));
-        load(true); searchAdd(add.q);
+        load(true); searchAdd(add.q, true);
       } catch (e) { done(); feedback(btn, 'err', `Could not fix ${title}`, e.message); }
     };
   }
@@ -1350,7 +1363,7 @@
     if (mine !== opening) return;
     here = { label: album, open: () => openAlbum(artist, album) };
     const fact = (k, v, mono) => v ? `<div class="fact"><span class="k">${k}</span><span class="v${mono ? ' mono' : ''}">${esc(v)}</span></div>` : '';
-    const swarm = d.failing ? `${d.failing} of ${d.tracks} tracks failed to play · last ${when(d.last_fail)}` : 'no failed checks';
+    const swarm = d.failing ? `No peers send data: ${d.failures} failed check${d.failures === 1 ? '' : 's'} since ${when(d.first_fail)}` + (d.failing < d.tracks ? ` · ${d.failing} of ${d.tracks} tracks` : '') : 'no failed checks';
     const mbs = d.size >= 1e9 ? gb(d.size) : mb(d.size);
     $('drawer-body').innerHTML = `
       <div class="top"><span class="album-cover">${coverImg(d)}</span><div class="tx">
