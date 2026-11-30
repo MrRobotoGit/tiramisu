@@ -441,17 +441,6 @@ jobs:
           path: ${{ runner.temp }}/tiramisu-arm64.tar
           retention-days: 3
 
-      - name: Update Docker Hub description
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: peter-evans/dockerhub-description@v4
-        with:
-          username: ${{ secrets.DOCKER_HUB_USERNAME }}
-          password: ${{ secrets.DOCKER_HUB_TOKEN }}
-          repository: mrrobotogit/tiramisu
-          readme-filepath: ./README.md
-          enable-url-completion: true
-          short-description: "Advanced BitTorrent-FUSE for real streaming to your private Plex/Jellyfin library. No Debrid."
-
       - name: Generate build summary
         if: startsWith(github.ref, 'refs/tags/')
         run: |
