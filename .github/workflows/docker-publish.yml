@@ -9,8 +9,15 @@ on:
   push:
     # Pre-release tags (v1.2.3-rc1) publish no image.
     tags: [ 'v*.*.*', '!v*.*.*-*' ]
+  # Nightly image of `dev`: `:nightly` and `:nightly-<sha>`, never `:latest`.
+  schedule:
+    - cron: "0 3 * * *"
   workflow_dispatch:
     inputs:
+      nightly:
+        description: "Build the nightly image of dev instead of this ref"
+        type: boolean
+        default: false
       # Manual runs default to a dry-run: the smoke test is exercised and the
       # multi-arch build still validates, but nothing reaches the registries
       # until a tag push does it.
@@ -36,14 +43,59 @@ env:
   IMAGE_NAME: tiramisu
 
 jobs:
+  # Decides what is built: a release tag, a manual run, or the nightly of dev.
+  # The scheduled nightly is skipped when dev has no commits in the last day.
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      nightly: ${{ steps.plan.outputs.nightly }}
+      skip: ${{ steps.plan.outputs.skip }}
+      version: ${{ steps.plan.outputs.version }}
+      ref: ${{ steps.plan.outputs.ref }}
+      short: ${{ steps.plan.outputs.short }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: plan
+        run: |
+          set -eu
+          if [ "${{ github.event_name }}" = schedule ] || [ "${{ inputs.nightly }}" = true ]; then
+            git fetch --tags origin dev
+            sha=$(git rev-parse origin/dev)
+            short=${sha:0:7}
+            # Highest release tag, reachable or not: releases are tagged on main.
+            base=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -v -e '-' | head -n1)
+            base=${base:-v0.0.0}
+            skip=false
+            if [ "${{ github.event_name }}" = schedule ] && \
+               [ $(( $(date +%s) - $(git log -1 --format=%ct "$sha") )) -gt 86400 ]; then
+              skip=true
+            fi
+            # Semver with a pre-release suffix: the updater reads it as $base and
+            # offers the next release, not an older one.
+            { echo nightly=true; echo skip=$skip; echo ref=$sha; echo short=$short
+              echo version=$base-nightly.$short; } >> "$GITHUB_OUTPUT"
+          else
+            { echo nightly=false; echo skip=false; echo ref=${{ github.sha }}; echo short=
+              echo version=${{ github.ref_name }}; } >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
   publish:
     name: Build and Publish
+    needs: plan
+    if: needs.plan.outputs.skip != 'true'
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.plan.outputs.ref }}
           fetch-depth: 0
 
       - name: Set up QEMU
@@ -67,7 +119,7 @@ jobs:
           load: true
           tags: tiramisu:smoke
           build-args: |
-            APP_VERSION=${{ github.ref_name }}
+            APP_VERSION=${{ needs.plan.outputs.version }}
           cache-from: type=gha,scope=${{ github.workflow }}
           cache-to: type=gha,mode=max,scope=${{ github.workflow }}
 
@@ -122,12 +174,12 @@ jobs:
       # the binary reports "dev", the auto-updater compares against the wrong
       # string, and nothing else notices.
       - name: Check the reported version matches the tag
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || needs.plan.outputs.nightly == 'true'
         run: |
           set -eu
           got=$(curl -fsS --max-time 10 http://127.0.0.1:9080/metrics | jq -r '.version')
-          echo "reported: $got, expected: ${{ github.ref_name }}"
-          [ "$got" = "${{ github.ref_name }}" ] || {
+          echo "reported: $got, expected: ${{ needs.plan.outputs.version }}"
+          [ "$got" = "${{ needs.plan.outputs.version }}" ] || {
             echo "::error::version is '$got': the -ldflags stamp did not take"
             exit 1
           }
@@ -337,11 +389,17 @@ jobs:
           images: |
             ${{ env.REGISTRY_DOCKERHUB }}/mrrobotogit/${{ env.IMAGE_NAME }}
             ${{ env.REGISTRY_GHCR }}/mrrobotogit/${{ env.IMAGE_NAME }}
+          # A nightly never moves :latest; dev is the default branch, so
+          # is_default_branch can no longer pick it.
+          flavor: |
+            latest=${{ needs.plan.outputs.nightly == 'true' && 'false' || 'auto' }}
           tags: |
-            type=ref,event=branch
+            type=ref,event=branch,enable=${{ needs.plan.outputs.nightly != 'true' }}
             type=ref,event=tag
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=sha,format=long
+            type=raw,value=latest,enable=${{ needs.plan.outputs.nightly != 'true' && github.ref == 'refs/heads/main' }}
+            type=sha,format=long,enable=${{ needs.plan.outputs.nightly != 'true' }}
+            type=raw,value=nightly,enable=${{ needs.plan.outputs.nightly == 'true' }}
+            type=raw,value=nightly-${{ needs.plan.outputs.short }},enable=${{ needs.plan.outputs.nightly == 'true' }}
 
       # On a manual dry-run nothing is published, but the build still runs so the
       # multi-arch path is validated too.
@@ -351,11 +409,11 @@ jobs:
           context: .
           file: ./docker/Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'workflow_dispatch' || inputs.push }}
+          push: ${{ github.event_name != 'workflow_dispatch' || inputs.push || inputs.nightly }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            APP_VERSION=${{ github.ref_name }}
+            APP_VERSION=${{ needs.plan.outputs.version }}
           cache-from: type=gha,scope=${{ github.workflow }}
           cache-to: type=gha,mode=max,scope=${{ github.workflow }}
           provenance: true
@@ -372,7 +430,7 @@ jobs:
           outputs: type=docker,dest=${{ runner.temp }}/tiramisu-arm64.tar
           tags: tiramisu:arm64-test
           build-args: |
-            APP_VERSION=${{ github.ref_name }}
+            APP_VERSION=${{ needs.plan.outputs.version }}
           cache-from: type=gha,scope=${{ github.workflow }}
 
       - name: Upload the arm64 image
@@ -384,7 +442,7 @@ jobs:
           retention-days: 3
 
       - name: Update Docker Hub description
-        if: github.event_name != 'workflow_dispatch' || inputs.push
+        if: startsWith(github.ref, 'refs/tags/')
         uses: peter-evans/dockerhub-description@v4
         with:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
@@ -395,7 +453,7 @@ jobs:
           short-description: "Advanced BitTorrent-FUSE for real streaming to your private Plex/Jellyfin library. No Debrid."
 
       - name: Generate build summary
-        if: github.event_name != 'workflow_dispatch' || inputs.push
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
           {
             echo "## 🐳 Docker Images Published"

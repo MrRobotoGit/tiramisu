@@ -11,7 +11,7 @@ name: CI
 
 on:
   push:
-    branches: [ main, feature/audio-projection ]
+    branches: [ main, dev, feature/audio-projection ]
   pull_request:
 
 concurrency:
