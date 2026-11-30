@@ -58,12 +58,11 @@ func (e *Engine) addSpec(spec bt.Spec, meta Meta) (*Torrent, error) {
 		}
 		spec.Trackers = mergeStoredTiers(spec.Trackers, stored.Trackers)
 	}
-	extra := readTrackersFile(e.deps.StateDir)
 	if bt.InfoPrivate(spec.InfoBytes) {
 		// A private torrent announces only to its own trackers (BEP 27), whatever the mode.
-		spec.Trackers = withoutTrackers(spec.Trackers, e.trackers(), BuiltinTrackers, extra)
+		spec.Trackers = withoutTrackers(spec.Trackers, e.trackers(), BuiltinTrackers)
 	} else {
-		spec.Trackers = applyRetrackers(cfg.RetrackersMode, spec.Trackers, e.trackers(), extra)
+		spec.Trackers = applyRetrackers(cfg.RetrackersMode, spec.Trackers, e.trackers())
 	}
 
 	e.addMu.Lock()
@@ -149,7 +148,7 @@ func (e *Engine) watchInfo(t *Torrent, displayName string) {
 	t.extend(e.config().timeout())
 	t.mu.Lock()
 	if t.bt.Private() { // a magnet learns it only now: the saved row keeps no public tracker
-		t.tiers = withoutTrackers(t.tiers, e.trackers(), BuiltinTrackers, readTrackersFile(e.deps.StateDir))
+		t.tiers = withoutTrackers(t.tiers, e.trackers(), BuiltinTrackers)
 	}
 	stored := t.stored
 	t.mu.Unlock()

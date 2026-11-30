@@ -1,11 +1,5 @@
 package engine
 
-import (
-	"os"
-	"path/filepath"
-	"strings"
-)
-
 // BuiltinTrackers is the default list while no remote list has loaded (engine.md §1.7).
 var BuiltinTrackers = []string{
 	"udp://tracker.opentrackr.org:1337/announce",
@@ -25,8 +19,8 @@ var BuiltinTrackers = []string{
 	"http://bt4.t-ru.org/ann?magnet",
 }
 
-// applyRetrackers applies RetrackersMode to the spec tiers, then appends the extra tier.
-func applyRetrackers(mode int, tiers [][]string, defaults, extra []string) [][]string {
+// applyRetrackers applies RetrackersMode to the spec tiers.
+func applyRetrackers(mode int, tiers [][]string, defaults []string) [][]string {
 	var out [][]string
 	switch mode {
 	case 0:
@@ -36,9 +30,6 @@ func applyRetrackers(mode int, tiers [][]string, defaults, extra []string) [][]s
 		out = [][]string{defaults}
 	default: // 1
 		out = append(append([][]string(nil), tiers...), defaults)
-	}
-	if len(extra) > 0 {
-		out = append(out, extra)
 	}
 	var clean [][]string
 	for _, t := range out {
@@ -93,22 +84,4 @@ func mergeStoredTiers(spec, stored [][]string) [][]string {
 		return spec
 	}
 	return append(spec, extra)
-}
-
-// readTrackersFile reads <state>/trackers.txt: one URL per line, CRLF safe.
-func readTrackersFile(stateDir string) []string {
-	if stateDir == "" {
-		return nil
-	}
-	b, err := os.ReadFile(filepath.Join(stateDir, "trackers.txt"))
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, l := range strings.Split(string(b), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			out = append(out, l)
-		}
-	}
-	return out
 }

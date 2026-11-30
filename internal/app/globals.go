@@ -50,7 +50,7 @@ var nativeBridge *bridge.NativeClient
 var eng *engine.Engine
 var engineHost *enginehost.Host
 
-// engineStateDir holds config.db, settings.json, trackers.txt and the blocklist (--path).
+// engineStateDir holds config.db, settings.json and the blocklist (--path).
 var engineStateDir string
 
 var globalCleanupManager *CleanupManager

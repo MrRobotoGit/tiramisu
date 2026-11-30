@@ -21,7 +21,7 @@ import (
 // Options of Boot.
 type Options struct {
 	DB       *metadb.DB
-	StateDir string // where config.db, settings.json, trackers.txt and blocklist live (--path)
+	StateDir string // where config.db, settings.json and blocklist live (--path)
 	// PortManaged: NAT-PMP owns PeersListenPort (not compared, never restored by the history).
 	PortManaged      bool
 	BlockListEnabled bool

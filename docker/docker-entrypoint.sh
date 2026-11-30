@@ -32,7 +32,7 @@ dir_is_empty() {
   [ -z "$(ls -A "$1" 2>/dev/null)" ]
 }
 if [ "$ROOT_PATH" != "$LEGACY_ROOT" ] && path_is_persistent "$ROOT_PATH"; then
-  for entry in config.db settings.json accs.db trackers.txt blocklist; do
+  for entry in config.db settings.json blocklist; do
     if [ -f "$LEGACY_ROOT/$entry" ] && [ ! -e "$ROOT_PATH/$entry" ]; then
       echo "Migrating $LEGACY_ROOT/$entry to $ROOT_PATH/$entry" >&2
       mv "$LEGACY_ROOT/$entry" "$ROOT_PATH/$entry" 2>/dev/null \

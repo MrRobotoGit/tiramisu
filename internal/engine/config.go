@@ -74,7 +74,7 @@ func (c Config) btOptions() bt.Options {
 // Deps are the engine's collaborators.
 type Deps struct {
 	DB       *metadb.DB
-	StateDir string // trackers.txt
+	StateDir string // the downloaded blocklist
 	NATPMP   bool   // Tiramisu's NAT-PMP owns the peer port
 	Logf     func(format string, args ...any)
 }

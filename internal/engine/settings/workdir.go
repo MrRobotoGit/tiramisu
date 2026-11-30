@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 )
 
-// workdirState lists the state files older Docker installs left in the working directory.
+// workdirState lists the files older Docker installs left in the working directory that
+// something still reads: the legacy settings to import and the blocklist cache.
 var workdirState = []string{
-	"config.db", "settings.json", "torrents.json", "trackers.txt", "accs.db", "bip.txt", "wip.txt",
-	"server.pem", "server.key", "blocklist", "blocklist.url",
+	"config.db", "settings.json", "blocklist", "blocklist.url",
 }
 
 // MigrateFromWorkdir moves state left in the working directory into dst, once; a file
