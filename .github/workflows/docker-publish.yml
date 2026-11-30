@@ -32,7 +32,7 @@ on:
 
 # Grant permissions to GitHub Token for package management
 permissions:
-  contents: read
+  contents: write
   packages: write
   id-token: write
 
@@ -418,6 +418,34 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ github.workflow }}
           provenance: true
           sbom: true
+
+      # One pre-release named nightly, replaced every night: the tag moves to the
+      # build, the notes list what dev has that the last release does not.
+      # Pre-releases never become /releases/latest, which the updater reads.
+      - name: Publish the nightly pre-release
+        if: needs.plan.outputs.nightly == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ needs.plan.outputs.ref }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          SHORT: ${{ needs.plan.outputs.short }}
+        run: |
+          set -eu
+          git fetch -q origin main
+          commits=$(git log --no-merges --format='- %s' "origin/main..$SHA")
+          notes=$(printf '%s\n\n%s\n\n%s\n%s\n%s\n%s\n\n%s\n' \
+            "Built from \`dev\` at $SHA. Fixes before they are released, less tested: for production use \`latest\`." \
+            "${commits:-No changes since the last release.}" \
+            '```bash' \
+            "docker pull mrrobotogit/tiramisu:nightly-$SHORT" \
+            "docker pull ghcr.io/mrrobotogit/tiramisu:nightly" \
+            '```' \
+            "Version reported by the binary: \`$VERSION\`.")
+          gh release delete nightly -R "$GITHUB_REPOSITORY" --yes 2>/dev/null || true
+          git tag -f nightly "$SHA"
+          git push -f origin refs/tags/nightly
+          gh release create nightly -R "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --title "Nightly $VERSION" --notes "$notes"
 
       # Same build args as above, so the arm64 layers come from the cache.
       - name: Export the arm64 image
