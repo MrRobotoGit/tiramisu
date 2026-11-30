@@ -6,13 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io/ioutil"
 	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"tiramisu/internal/bridge"
@@ -30,9 +28,14 @@ type Remover struct {
 	deps    Deps
 }
 
+// Blacklist stores the releases kept out for good.
+type Blacklist interface {
+	AddBlacklist(hash, title, squeezed string) (added bool, err error)
+}
+
 // Deps is what the remover reads from the rest of the process.
 type Deps struct {
-	StateDir      func() string                // where blacklist.json lives
+	Blacklist     Blacklist                    // the state DB
 	AudioRegistry func() library.AudioRegistry // audio projections that may still use a torrent
 	ClearNegative func(hash string)            // forget the sync's negative cache for hash
 }
@@ -45,7 +48,7 @@ func (tr *Remover) SetRelease(fn func(ctx context.Context, hash string) (bool, e
 
 // New returns a remover over the engine bridge.
 func New(nativeBridge *bridge.NativeClient, logger *log.Logger, deps Deps) *Remover {
-	if deps.StateDir == nil || deps.AudioRegistry == nil || deps.ClearNegative == nil {
+	if deps.Blacklist == nil || deps.AudioRegistry == nil || deps.ClearNegative == nil {
 		panic("autoremove: every Deps field is required")
 	}
 	return &Remover{
@@ -155,103 +158,32 @@ func (tr *Remover) DeriveTitleFromPath(path string) string {
 	return lastDir
 }
 
-// AddToBlacklist adds a hash and title to the persistent blacklist file
+// AddToBlacklist keeps hash out for good; a title also keeps out every release of it.
 func (tr *Remover) AddToBlacklist(hash, title string) error {
-	return tr.addToBlacklistAt(filepath.Join(tr.deps.StateDir(), "blacklist.json"), hash, title)
+	hash = strings.ToLower(hash) // readers look the hash up lowercased
+	added, err := tr.deps.Blacklist.AddBlacklist(hash, title, squeezeTitle(title))
+	if err != nil {
+		return fmt.Errorf("blacklist %s: %w", hash, err)
+	}
+	if added {
+		tr.logger.Printf("BLACKLISTED: %s (%s)", hash[:min(8, len(hash))], title)
+	}
+	return nil
 }
 
-// blacklistMu serialises the read-modify-write: the unlink handler, the Library API
-// and the reaper write concurrently, and the last rename would drop the others' hashes.
-var blacklistMu sync.Mutex
+var (
+	reBlacklistYear     = regexp.MustCompile(`\(?\d{4}\)?`)
+	reBlacklistNonAlnum = regexp.MustCompile(`[^a-z0-9]`)
+)
 
-func (tr *Remover) addToBlacklistAt(blacklistPath, hash, title string) error {
-	blacklistMu.Lock()
-	defer blacklistMu.Unlock()
-	// Readers look the hash up lowercased, so a capitalised entry would never match.
-	hash = strings.ToLower(hash)
-
-	type Blacklist struct {
-		Hashes map[string]string `json:"hashes"`
-		Titles []string          `json:"titles"`
-	}
-
-	var bl Blacklist
-	data, err := ioutil.ReadFile(blacklistPath)
-	switch {
-	case err == nil:
-		if err := json.Unmarshal(data, &bl); err != nil {
-			// Set aside, never rewritten in place: the bytes stay for a repair, and the
-			// readers already see an empty blacklist while the file is unparsable.
-			aside := fmt.Sprintf("%s.corrupt-%d", blacklistPath, time.Now().UnixNano())
-			if rerr := os.Rename(blacklistPath, aside); rerr != nil {
-				return fmt.Errorf("blacklist %s is unreadable (%v) and cannot be set aside: %w", blacklistPath, err, rerr)
-			}
-			tr.logger.Printf("BLACKLIST WARNING: %s was unreadable (%v), moved to %s; starting a new one: every release blacklisted before is no longer excluded until that file is repaired and merged back", blacklistPath, err, aside)
-			bl = Blacklist{}
-		}
-	case !os.IsNotExist(err):
-		return fmt.Errorf("read blacklist: %w", err)
-	}
-	if bl.Hashes == nil {
-		bl.Hashes = make(map[string]string)
-	}
-	if bl.Titles == nil {
-		bl.Titles = []string{}
-	}
-
-	changed := false
-	if _, exists := bl.Hashes[hash]; !exists {
-		bl.Hashes[hash] = title
-		changed = true
-	}
-
-	// SUPER-CLEAN Title Normalization (for robust matching)
-	if title != "" {
-		// 1. Convert to lowercase
-		cleanTitle := strings.ToLower(title)
-		// 2. Replace underscores and dots with spaces
-		cleanTitle = strings.ReplaceAll(cleanTitle, "_", " ")
-		cleanTitle = strings.ReplaceAll(cleanTitle, ".", " ")
-		// 3. Remove year (e.g., "(2023)" or "2023")
-		yearRegex := regexp.MustCompile(`\(?\d{4}\)?`)
-		cleanTitle = yearRegex.ReplaceAllString(cleanTitle, "")
-		// 4. Remove ALL non-alphanumeric characters AND spaces (SQUEEZE everything)
-		// This ensures "Grey's Anatomy" becomes "greysanatomy" and "9-1-1" becomes "911"
-		nonAlphaRegex := regexp.MustCompile(`[^a-z0-9]`)
-		cleanTitle = nonAlphaRegex.ReplaceAllString(cleanTitle, "")
-
-		if cleanTitle != "" {
-
-			found := false
-			for _, t := range bl.Titles {
-				if t == cleanTitle {
-					found = true
-					break
-				}
-			}
-			if !found {
-				bl.Titles = append(bl.Titles, cleanTitle)
-				changed = true
-			}
-		}
-	}
-
-	if !changed {
-		return nil
-	}
-	newData, err := json.MarshalIndent(bl, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmpPath := blacklistPath + ".tmp"
-	if err := ioutil.WriteFile(tmpPath, newData, 0644); err != nil {
-		return fmt.Errorf("write blacklist: %w", err)
-	}
-	if err := os.Rename(tmpPath, blacklistPath); err != nil {
-		return fmt.Errorf("write blacklist: %w", err)
-	}
-	tr.logger.Printf("BLACKLISTED: %s (%s)", hash[:8], title)
-	return nil
+// squeezeTitle is the title as the blacklist matches it: lowercase, no year, letters and
+// digits only ("Grey's Anatomy" -> "greysanatomy", "9-1-1" -> "911").
+func squeezeTitle(title string) string {
+	t := strings.ToLower(title)
+	t = strings.ReplaceAll(t, "_", " ")
+	t = strings.ReplaceAll(t, ".", " ")
+	t = reBlacklistYear.ReplaceAllString(t, "")
+	return reBlacklistNonAlnum.ReplaceAllString(t, "")
 }
 
 // findFullHashBySuffix (Fallback logic)

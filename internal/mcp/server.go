@@ -59,12 +59,12 @@ type Backend interface {
 }
 
 type Deps struct {
-	Library  Library
-	Backend  Backend // nil = the real one built from Config
-	Config   func() *config.Config
-	StateDir func() string
-	Version  string
-	Logger   *log.Logger
+	Library   Library
+	Backend   Backend // nil = the real one built from Config
+	Config    func() *config.Config
+	Blacklist engines.BlacklistStore
+	Version   string
+	Logger    *log.Logger
 	// InternalToken authenticates the music tools' loopback calls while sign-in is on.
 	InternalToken string
 	// SignInOn says whether :9080 requires sign-in; nil means off. See rebindGuard.
@@ -79,6 +79,7 @@ type Deps struct {
 type server struct {
 	deps Deps
 	jobs *Jobs
+	dead deadReleases
 }
 
 const (
@@ -133,7 +134,7 @@ func (s *server) searchConfig() engines.SearchConfig {
 		Language:     c.Language,
 		MovieWeights: c.QualityScoringConfig.MovieWeights(),
 		TVWeights:    c.QualityScoringConfig.TVWeights(),
-		StateDir:     s.deps.StateDir(),
+		Blacklist:    s.deps.Blacklist,
 		Logger:       s.deps.Logger,
 	}
 }

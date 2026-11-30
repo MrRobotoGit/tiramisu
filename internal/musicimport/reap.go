@@ -43,15 +43,6 @@ type reapLibrary interface {
 	RemoveDeadPrefix(ctx context.Context, prefix string) (PrefixRemoveResult, error)
 }
 
-// Reap removes albums whose swarm has been unreachable for long enough. An album is
-// one torrent (measured 1:1 in the production library), so the per-hash counter the
-// engine already keeps is the album's counter. One success deletes that counter, so
-// an album that revives restarts its own window from zero and cannot be condemned by
-// failures accumulated across separate outages.
-func (r *Runner) Reap(ctx context.Context, opts ReapOptions) (ReapSummary, error) {
-	return reapAlbums(ctx, r.Library, opts)
-}
-
 func reapAlbums(ctx context.Context, library reapLibrary, opts ReapOptions) (ReapSummary, error) {
 	var summary ReapSummary
 	rows, err := library.AudioRows(ctx)

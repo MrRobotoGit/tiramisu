@@ -7,6 +7,13 @@ import (
 	"strings"
 )
 
+// splitLibrary is the slice of the Library API refiling a pack needs.
+type splitLibrary interface {
+	libraryWriter
+	AudioRows(ctx context.Context) ([]AudioRow, error)
+	RemovePath(ctx context.Context, path string) error
+}
+
 // packBrainz is the slice of MusicBrainz a pack split needs: each album's release group
 // and its tracklist.
 type packBrainz interface {

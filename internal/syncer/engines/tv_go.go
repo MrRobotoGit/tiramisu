@@ -42,11 +42,10 @@ type TVGoEngine struct {
 	limiter   *rate.Limiter
 	logger    *log.Logger
 
-	registry     map[string]TVEpisodeEntry
-	registryFile string
-	db           *metadb.DB // V1.7.1: Optional SQLite backend
-	audioReg     library.AudioRegistry
-	release      ReleaseFunc
+	registry map[string]TVEpisodeEntry
+	db       *metadb.DB // V1.7.1: Optional SQLite backend
+	audioReg library.AudioRegistry
+	release  ReleaseFunc
 
 	processedThisRun map[string]bool
 	stats            TVSyncStats
@@ -68,8 +67,8 @@ type TVGoEngine struct {
 	resolvedSeasons   map[int]bool
 	triedHashes       map[string]bool
 
-	blacklist     BlacklistData
-	blacklistFile string
+	blacklist      BlacklistData
+	blacklistStore BlacklistStore
 
 	// runMu serializes Run and Focus; focusQueue holds the requests that found it taken.
 	runMu      sync.Mutex
@@ -190,9 +189,6 @@ func NewTVGoEngine(cfg TVEngineConfig, db *metadb.DB) *TVGoEngine {
 	logFile, _ := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	logger := log.New(io.MultiWriter(os.Stdout, logFile), "[TVSync] ", log.LstdFlags)
 
-	regFile := filepath.Join(cfg.StateDir, "tv_episode_registry.json")
-	blFile := filepath.Join(cfg.StateDir, "blacklist.json")
-
 	e := &TVGoEngine{
 		gostorm:          NewGoStormClient(cfg.Torrents, cfg.GoStormURL),
 		tmdb:             tmdb.NewClient(cfg.TMDBAPIKey),
@@ -206,13 +202,11 @@ func NewTVGoEngine(cfg TVEngineConfig, db *metadb.DB) *TVGoEngine {
 		stateDir:         cfg.StateDir,
 		limiter:          rate.NewLimiter(rate.Every(500*time.Millisecond), 1),
 		logger:           logger,
-		registryFile:     regFile,
 		db:               db,
 		audioReg:         cfg.AudioRegistry,
 		release:          cfg.Release,
 		processedThisRun: make(map[string]bool),
 		knownTitles:      make(map[int][]string),
-		blacklistFile:    blFile,
 		invalidatePath:   cfg.InvalidatePath,
 		reITA:            CompileLanguageRegex(cfg.Language.PreferredTerms, cfg.Language.PreferredFlags),
 		reExclLang:       CompileLanguageRegex(ExcludedTitleTerms(cfg.Language.ExcludedFlags), cfg.Language.ExcludedFlags),
@@ -222,7 +216,10 @@ func NewTVGoEngine(cfg TVEngineConfig, db *metadb.DB) *TVGoEngine {
 	}
 
 	e.registry = e.loadRegistry()
-	e.blacklist = e.loadBlacklist()
+	if db != nil {
+		e.blacklistStore = db
+	}
+	e.blacklist = loadBlacklist(e.blacklistStore, e.logger)
 
 	return e
 }
@@ -259,25 +256,11 @@ func (e *TVGoEngine) removeStubFile(path string) {
 	}
 }
 
-// reloadBlacklist re-reads the file, keeping the list in memory when the file cannot be read or
-// parsed: a transient error must not readmit every blacklisted release for a run.
+// reloadBlacklist re-reads the blacklist, keeping the list in memory when it cannot be read: a transient error must not readmit every blacklisted release for a run.
 func (e *TVGoEngine) reloadBlacklist() {
-	if bl, ok := readBlacklist(e.blacklistFile, e.logger); ok {
+	if bl, ok := readBlacklist(e.blacklistStore, e.logger); ok {
 		e.blacklist = bl
 	}
-}
-
-func (e *TVGoEngine) loadBlacklist() BlacklistData {
-	data, err := os.ReadFile(e.blacklistFile)
-	if err != nil {
-		return BlacklistData{Hashes: make(map[string]string), Titles: []string{}}
-	}
-	var bl BlacklistData
-	json.Unmarshal(data, &bl)
-	if bl.Hashes == nil {
-		bl.Hashes = make(map[string]string)
-	}
-	return bl
 }
 
 func (e *TVGoEngine) normalizeTitle(title string) string {
@@ -388,13 +371,6 @@ func (e *TVGoEngine) Run(ctx context.Context) error {
 	// season search to learn nothing.
 	e.repairEpisodeGaps(ctx)
 
-	// Only write JSON registry when DB is unavailable. If DB is active,
-	// episodes were already persisted via registerEpisode() → UpsertEpisode().
-	// Writing JSON here would recreate tv_episode_registry.json after migration,
-	// causing the crash-recovery logic to wipe the entire DB on next restart.
-	if e.db == nil {
-		e.saveRegistry()
-	}
 	// B6.1: rehydrate before cleanup — if an MKV file exists on disk but its
 	// torrent is missing from Tentacle, restore it first. cleanupOrphanedFiles
 	// runs after so it cannot delete a file that rehydrate still needs.
@@ -436,25 +412,7 @@ func (e *TVGoEngine) loadRegistry() map[string]TVEpisodeEntry {
 			return reg
 		}
 	}
-	data, err := os.ReadFile(e.registryFile)
-	if err != nil {
-		return make(map[string]TVEpisodeEntry)
-	}
-	var reg map[string]TVEpisodeEntry
-	if err := json.Unmarshal(data, &reg); err != nil {
-		return make(map[string]TVEpisodeEntry)
-	}
-	return reg
-}
-
-func (e *TVGoEngine) saveRegistry() {
-	data, err := json.MarshalIndent(e.registry, "", "  ")
-	if err != nil {
-		return
-	}
-	tmp := e.registryFile + ".tmp"
-	os.WriteFile(tmp, data, 0644)
-	os.Rename(tmp, e.registryFile)
+	return make(map[string]TVEpisodeEntry)
 }
 
 func (e *TVGoEngine) populateRegistryFromExisting() {
@@ -600,8 +558,6 @@ func (e *TVGoEngine) registerEpisode(key string, score int, hash, path, source, 
 		if err := e.db.ClearEpisodeGap(key); err != nil {
 			e.logger.Printf("[TVSync] Warning: could not clear the gap for %s: %v", key, err)
 		}
-	} else {
-		e.saveRegistry()
 	}
 }
 

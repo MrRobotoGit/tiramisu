@@ -180,9 +180,6 @@ func (e *TVGoEngine) runFocus(ctx context.Context, req FocusRequest) {
 		}
 		e.processShow(ctx, show, s)
 	}
-	if e.db == nil {
-		e.saveRegistry()
-	}
 	e.logger.Printf("[TVFocus] %s: %d episodes written (%d of them upgrades) in %s", req.Name,
 		e.stats.EpisodesCreated, e.stats.Upgrades, time.Since(t0).Round(time.Second))
 	if e.stats.EpisodesCreated > 0 {

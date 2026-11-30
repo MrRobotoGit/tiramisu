@@ -2,6 +2,7 @@ package metadb
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -32,63 +33,46 @@ func (d *DB) MigrateFromJSON(stateDir string) error {
 		return nil
 	}
 
-	// Targeted cleanup: only clear the tables we are about to re-migrate.
-	// Other tables (already migrated) are left untouched.
-	if needsInodes {
-		if _, err := d.db.Exec("DELETE FROM inodes"); err != nil {
-			return fmt.Errorf("metadb: clear inodes: %w", err)
-		}
-	}
-	if needsCaches {
-		if _, err := d.db.Exec("DELETE FROM sync_caches"); err != nil {
-			return fmt.Errorf("metadb: clear sync_caches: %w", err)
-		}
-	}
-	if needsEpisodes {
-		if _, err := d.db.Exec("DELETE FROM tv_episodes"); err != nil {
-			return fmt.Errorf("metadb: clear tv_episodes: %w", err)
-		}
-	}
-
-	// Migrate inodes
-	var inodeCount int
-	if needsInodes {
-		n, err := d.migrateInodes(inodePath)
-		if err != nil {
-			return fmt.Errorf("metadb: migrate inodes: %w", err)
-		}
-		inodeCount = n
-	}
-
-	// Migrate sync caches
-	var cacheCount int
-	if needsCaches {
-		n, err := d.migrateCaches(negPath)
-		if err != nil {
-			return fmt.Errorf("metadb: migrate caches: %w", err)
-		}
-		cacheCount = n
-	}
-
-	// Migrate episodes
-	var epCount int
-	if needsEpisodes {
-		n, err := d.migrateEpisodes(epPath)
-		if err != nil {
-			return fmt.Errorf("metadb: migrate episodes: %w", err)
-		}
-		epCount = n
-	}
-
-	// Rename migrated JSON files
-	for _, p := range []string{inodePath, negPath, fullPath, epPath} {
-		if fileExists(p) {
-			if err := os.Rename(p, p+".migrated"); err != nil {
-				if d.logger != nil {
-					d.logger.Printf("[StateDB] Warning: failed to rename %s: %v", p, err)
-				}
+	// Each table is cleared inside its own import transaction, and its file renamed as soon as
+	// that commits: a later failure must not reload a table from a stale file at every start.
+	rename := func(paths ...string) {
+		for _, p := range paths {
+			if !fileExists(p) {
+				continue
+			}
+			if err := os.Rename(p, p+".migrated"); err != nil && d.logger != nil {
+				d.logger.Printf("[StateDB] Warning: failed to rename %s: %v", p, err)
 			}
 		}
+	}
+	var inodeCount, cacheCount, epCount int
+	var errs []error
+	if needsInodes {
+		if n, err := d.migrateInodes(inodePath); err != nil {
+			errs = append(errs, fmt.Errorf("metadb: migrate inodes: %w", err))
+		} else {
+			inodeCount = n
+			rename(inodePath)
+		}
+	}
+	if needsCaches {
+		if n, err := d.migrateCaches(negPath); err != nil {
+			errs = append(errs, fmt.Errorf("metadb: migrate caches: %w", err))
+		} else {
+			cacheCount = n
+			rename(negPath, fullPath)
+		}
+	}
+	if needsEpisodes {
+		if n, err := d.migrateEpisodes(epPath); err != nil {
+			errs = append(errs, fmt.Errorf("metadb: migrate episodes: %w", err))
+		} else {
+			epCount = n
+			rename(epPath)
+		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
 	}
 
 	if d.logger != nil {
@@ -156,6 +140,9 @@ func (d *DB) insertInodesV1(data InodeMapDataV1) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM inodes"); err != nil {
+		return 0, fmt.Errorf("clear inodes: %w", err)
+	}
 
 	stmt, err := tx.Prepare(
 		"INSERT OR REPLACE INTO inodes (type, infohash, file_idx, full_path, basename, inode_value) VALUES (?, ?, ?, ?, ?, ?)")
@@ -199,6 +186,9 @@ func (d *DB) insertInodesV2(data InodeMapDataV2) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM inodes"); err != nil {
+		return 0, fmt.Errorf("clear inodes: %w", err)
+	}
 
 	stmt, err := tx.Prepare(
 		"INSERT OR REPLACE INTO inodes (type, infohash, file_idx, full_path, basename, inode_value) VALUES (?, ?, ?, ?, ?, ?)")
@@ -252,6 +242,9 @@ func (d *DB) migrateCaches(negPath string) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM sync_caches"); err != nil {
+		return 0, fmt.Errorf("clear sync_caches: %w", err)
+	}
 
 	stmt, err := tx.Prepare(
 		"INSERT OR REPLACE INTO sync_caches (hash, cache_type, title, timestamp) VALUES (?, ?, ?, ?)")
@@ -315,6 +308,9 @@ func (d *DB) migrateEpisodes(path string) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM tv_episodes"); err != nil {
+		return 0, fmt.Errorf("clear tv_episodes: %w", err)
+	}
 
 	stmt, err := tx.Prepare(
 		"INSERT OR REPLACE INTO tv_episodes (episode_key, quality_score, hash, file_path, source, created) VALUES (?, ?, ?, ?, ?, ?)")

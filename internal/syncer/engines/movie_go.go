@@ -48,14 +48,9 @@ type MovieGoEngine struct {
 	recheckCache   map[string]CacheEntry
 	addFailCache   map[string]CacheEntry
 	imdbCache      map[string]IMDBCacheEntry
-	noMKVCFile     string
-	noStreamsCFile string
-	recheckCFile   string
-	addFailCFile   string
-	imdbCFile      string
 
-	blacklist     BlacklistData
-	blacklistFile string
+	blacklist      BlacklistData
+	blacklistStore BlacklistStore
 
 	db       *metadb.DB
 	audioReg library.AudioRegistry
@@ -191,12 +186,6 @@ func NewMovieGoEngine(cfg MovieEngineConfig) *MovieGoEngine {
 		limiter:   rate.NewLimiter(rate.Every(250*time.Millisecond), 1),
 		logger:    logger,
 
-		noMKVCFile:     filepath.Join(cfg.StateDir, "no_mkv_hashes.json"),
-		noStreamsCFile: filepath.Join(cfg.StateDir, "movie_no_streams_cache.json"),
-		recheckCFile:   filepath.Join(cfg.StateDir, "movie_recheck_cache.json"),
-		addFailCFile:   filepath.Join(cfg.StateDir, "movie_add_fail_cache.json"),
-		imdbCFile:      filepath.Join(cfg.StateDir, "movie_imdb_cache.json"),
-		blacklistFile:  filepath.Join(cfg.StateDir, "blacklist.json"),
 		invalidatePath: cfg.InvalidatePath,
 
 		reITA:         CompileLanguageRegex(cfg.Language.PreferredTerms, cfg.Language.PreferredFlags),
@@ -207,14 +196,17 @@ func NewMovieGoEngine(cfg MovieEngineConfig) *MovieGoEngine {
 	}
 
 	e.db = cfg.DB
+	if cfg.DB != nil {
+		e.blacklistStore = cfg.DB
+	}
 	e.audioReg = cfg.AudioRegistry
 	e.release = cfg.Release
 	e.noMKVCache = e.loadNoMKVCache()
-	e.noStreamsCache = e.loadCache(e.noStreamsCFile)
-	e.recheckCache = e.loadCache(e.recheckCFile)
-	e.addFailCache = e.loadCache(e.addFailCFile)
-	e.imdbCache = e.loadIMDBCache(e.imdbCFile)
-	e.blacklist = e.loadBlacklist()
+	e.noStreamsCache = loadMovieCache[CacheEntry](e, "no_streams")
+	e.recheckCache = loadMovieCache[CacheEntry](e, "recheck")
+	e.addFailCache = loadMovieCache[CacheEntry](e, "add_fail")
+	e.imdbCache = loadMovieCache[IMDBCacheEntry](e, "imdb")
+	e.blacklist = loadBlacklist(e.blacklistStore, e.logger)
 	e.deadTitles = make(map[string]bool)
 
 	e.pruneExpiredCaches()
@@ -254,8 +246,8 @@ func (e *MovieGoEngine) removeStub(ctx context.Context, path, hash string) {
 // what to do with a dead release is a library decision, not an engine one.
 //
 // The failing hash goes into noMKVCache, which the candidate loop already
-// consults: that keeps the dead release out of this run's selection without a
-// second writer for blacklist.json, which the mount's unlink handler owns.
+// consults: that keeps the dead release out of this run's selection without
+// blacklisting it for good, which only the remover does.
 func (e *MovieGoEngine) flagDeadTitles(existingIndex map[string]movieFile) {
 	// Rebuilt every run, before the DB guard: a flag is a decision about this pass,
 	// and carrying it over would let a later run act on a title whose release has
@@ -394,7 +386,7 @@ func (e *MovieGoEngine) Run(ctx context.Context) error {
 	defer e.saveAllCaches()
 	// Re-read every run: the unlink handler and the Library API add entries while the
 	// process runs, and a release blacklisted since the start must not be picked again.
-	if bl, ok := readBlacklist(e.blacklistFile, e.logger); ok {
+	if bl, ok := readBlacklist(e.blacklistStore, e.logger); ok {
 		e.blacklist = bl
 	}
 
@@ -1255,40 +1247,6 @@ func (e *MovieGoEngine) cleanupOrphanedFiles(ctx context.Context) {
 	})
 }
 
-// Cache helpers
-func (e *MovieGoEngine) loadCache(file string) map[string]CacheEntry {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return make(map[string]CacheEntry)
-	}
-	var m map[string]CacheEntry
-	json.Unmarshal(data, &m)
-	return m
-}
-
-func (e *MovieGoEngine) loadIMDBCache(file string) map[string]IMDBCacheEntry {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return make(map[string]IMDBCacheEntry)
-	}
-	var m map[string]IMDBCacheEntry
-	json.Unmarshal(data, &m)
-	return m
-}
-
-func (e *MovieGoEngine) loadBlacklist() BlacklistData {
-	data, err := os.ReadFile(e.blacklistFile)
-	if err != nil {
-		return BlacklistData{Hashes: make(map[string]string), Titles: []string{}}
-	}
-	var bl BlacklistData
-	json.Unmarshal(data, &bl)
-	if bl.Hashes == nil {
-		bl.Hashes = make(map[string]string)
-	}
-	return bl
-}
-
 func (e *MovieGoEngine) isInCache(cache map[string]CacheEntry, key string, ttl time.Duration) bool {
 	entry, ok := cache[key]
 	if !ok {
@@ -1332,31 +1290,22 @@ func (e *MovieGoEngine) pruneExpiredCaches() {
 
 func (e *MovieGoEngine) saveAllCaches() {
 	e.saveNoMKVCache()
-	e.saveCache(e.noStreamsCFile, e.noStreamsCache)
-	e.saveCache(e.recheckCFile, e.recheckCache)
-	e.saveCache(e.addFailCFile, e.addFailCache)
-	e.saveIMDBCache(e.imdbCFile, e.imdbCache)
+	saveMovieCache(e, "no_streams", e.noStreamsCache)
+	saveMovieCache(e, "recheck", e.recheckCache)
+	saveMovieCache(e, "add_fail", e.addFailCache)
+	saveMovieCache(e, "imdb", e.imdbCache)
 }
 
-// isMigratedFile returns true if path+".migrated" exists, indicating the file
-// has been ingested into SQLite and the raw JSON should no longer be written.
-func isMigratedFile(path string) bool {
-	_, err := os.Stat(path + ".migrated")
-	return err == nil
-}
-
-// loadNoMKVCache reads the hashes to skip from the state DB, falling back to the
-// legacy JSON when there is no DB. Without it the cache lives only inside one run,
-// which is what happened between the April migration and now: the DB write was
-// never implemented and the JSON one had already been turned off.
+// loadNoMKVCache reads the hashes to skip from the state DB; without a DB (tests) the
+// cache lives only inside one run.
 func (e *MovieGoEngine) loadNoMKVCache() map[string]CacheEntry {
 	if e.db == nil {
-		return e.loadCache(e.noMKVCFile)
+		return make(map[string]CacheEntry)
 	}
 	neg, err := e.db.LoadNegatives()
 	if err != nil {
 		e.logger.Printf("WARNING: could not read the negative cache from the state DB: %v", err)
-		return e.loadCache(e.noMKVCFile)
+		return make(map[string]CacheEntry)
 	}
 	out := make(map[string]CacheEntry, len(neg))
 	for hash, entry := range neg {
@@ -1370,14 +1319,9 @@ func (e *MovieGoEngine) loadNoMKVCache() map[string]CacheEntry {
 	return out
 }
 
-// saveNoMKVCache persists the set the run ends with. The JSON file is written only
-// when there is no DB: recreating it would make the next startup re-run the JSON
-// migration, which clears the table this function just filled.
+// saveNoMKVCache persists the set the run ends with.
 func (e *MovieGoEngine) saveNoMKVCache() {
 	if e.db == nil {
-		if !isMigratedFile(e.noMKVCFile) {
-			e.saveCache(e.noMKVCFile, e.noMKVCache)
-		}
 		return
 	}
 	now := time.Now()
@@ -1400,26 +1344,45 @@ func (e *MovieGoEngine) saveNoMKVCache() {
 	}
 }
 
-func (e *MovieGoEngine) saveCache(file string, data interface{}) {
-	jsonData, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
-		return
-	}
-	tmp := file + ".tmp"
-	os.WriteFile(tmp, jsonData, 0644)
-	os.Rename(tmp, file)
-}
-
-func (e *MovieGoEngine) saveIMDBCache(file string, data map[string]IMDBCacheEntry) {
-	jsonData, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
-		return
-	}
-	tmp := file + ".tmp"
-	os.WriteFile(tmp, jsonData, 0644)
-	os.Rename(tmp, file)
-}
-
 func (e *MovieGoEngine) createMKV(path, streamURL string, fileSize int64, magnet, imdbID string) bool {
 	return library.WriteStub(path, streamURL, fileSize, magnet, imdbID) == nil
+}
+
+// loadMovieCache reads one cache kind from the state DB; without a DB (tests), or when it
+// cannot be read, the run starts with an empty cache, as with a missing file before.
+func loadMovieCache[T any](e *MovieGoEngine, kind string) map[string]T {
+	out := make(map[string]T)
+	if e.db == nil {
+		return out
+	}
+	docs, err := e.db.MovieCache(kind)
+	if err != nil {
+		e.logger.Printf("WARNING: could not read the %s cache from the state DB: %v", kind, err)
+		return out
+	}
+	for k, doc := range docs {
+		var v T
+		if json.Unmarshal(doc, &v) == nil {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// saveMovieCache replaces one cache kind with what the run ends with.
+func saveMovieCache[T any](e *MovieGoEngine, kind string, cache map[string]T) {
+	if e.db == nil {
+		return
+	}
+	docs := make(map[string][]byte, len(cache))
+	for k, v := range cache {
+		doc, err := json.Marshal(v)
+		if err != nil {
+			continue
+		}
+		docs[k] = doc
+	}
+	if err := e.db.ReplaceMovieCache(kind, docs); err != nil {
+		e.logger.Printf("WARNING: could not save the %s cache to the state DB: %v", kind, err)
+	}
 }

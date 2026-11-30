@@ -1,10 +1,8 @@
 package app
 
 import (
-	"fmt"
 	"log"
 	_ "net/http/pprof"
-	"os"
 	"path/filepath"
 	"tiramisu/internal/library"
 	"tiramisu/internal/vfs"
@@ -12,14 +10,8 @@ import (
 
 var globalInodeMap *vfs.InodeMap
 
-func InitGlobalInodeMap(stateDir string, logger *log.Logger) error {
-	savePath := vfs.GetDefaultInodeMapPath(stateDir)
-	dir := filepath.Dir(savePath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("create inode map directory: %w", err)
-	}
-	globalInodeMap = vfs.NewInodeMap(savePath, &vfsLogger{logger})
-	return nil
+func InitGlobalInodeMap(logger *log.Logger) {
+	globalInodeMap = vfs.NewInodeMap(&vfsLogger{logger})
 }
 
 // finishGlobalInodeMapInit loads the map and starts the saver. Split from
@@ -34,7 +26,7 @@ func finishGlobalInodeMapInit(logger *log.Logger) {
 			logger.Printf("WARNING: Failed to load inode map: %v (falling back to filename hash)", err)
 		}
 		files, dirs, _, _ := GetInodeMapStats()
-		logger.Printf("InodeMap: Initialized with %d files, %d dirs from %s", files, dirs, vfs.GetDefaultInodeMapPath(GetStateDir()))
+		logger.Printf("InodeMap: Initialized with %d files, %d dirs (no state DB)", files, dirs)
 	}
 	globalInodeMap.StartBackgroundSaver()
 }

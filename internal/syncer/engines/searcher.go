@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -50,7 +49,7 @@ type SearchConfig struct {
 	Language     config.LanguageConfig
 	MovieWeights config.MovieWeights
 	TVWeights    config.TVWeights
-	StateDir     string // blacklist.json, read only
+	Blacklist    BlacklistStore // read only
 	Logger       *log.Logger
 }
 
@@ -181,13 +180,13 @@ func NewMovieSearcher(cfg SearchConfig) *MovieSearcher {
 		prowlarr:      newProwlarrClient(cfg.ProwlarrCfg),
 		limiter:       rate.NewLimiter(rate.Every(250*time.Millisecond), 1),
 		logger:        searchLogger(cfg),
-		blacklistFile: filepath.Join(cfg.StateDir, "blacklist.json"),
 		reITA:         CompileLanguageRegex(cfg.Language.PreferredTerms, cfg.Language.PreferredFlags),
 		reExclLang:    CompileLanguageRegex(ExcludedTitleTerms(cfg.Language.ExcludedFlags), cfg.Language.ExcludedFlags),
 		exclLanguages: ExcludedLanguageSet(cfg.Language.ExcludedFlags),
 		weights:       cfg.MovieWeights,
 	}
-	e.blacklist = e.loadBlacklist()
+	e.blacklistStore = cfg.Blacklist
+	e.blacklist = loadBlacklist(e.blacklistStore, e.logger)
 	return &MovieSearcher{engine: e}
 }
 
@@ -221,14 +220,14 @@ func NewShowSearcher(cfg SearchConfig) *ShowSearcher {
 		limiter:       rate.NewLimiter(rate.Every(500*time.Millisecond), 1),
 		logger:        searchLogger(cfg),
 		knownTitles:   make(map[int][]string),
-		blacklistFile: filepath.Join(cfg.StateDir, "blacklist.json"),
 		reITA:         CompileLanguageRegex(cfg.Language.PreferredTerms, cfg.Language.PreferredFlags),
 		reExclLang:    CompileLanguageRegex(ExcludedTitleTerms(cfg.Language.ExcludedFlags), cfg.Language.ExcludedFlags),
 		exclLanguages: ExcludedLanguageSet(cfg.Language.ExcludedFlags),
 		weights:       cfg.TVWeights,
 		tmdbLangs:     TMDBEpisodeLanguages(cfg.Language.PreferredFlags),
 	}
-	e.blacklist = e.loadBlacklist()
+	e.blacklistStore = cfg.Blacklist
+	e.blacklist = loadBlacklist(e.blacklistStore, e.logger)
 	return &ShowSearcher{engine: e}
 }
 

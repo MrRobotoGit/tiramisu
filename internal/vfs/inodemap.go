@@ -1,10 +1,8 @@
 package vfs
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -32,9 +30,6 @@ const (
 
 	// Save interval
 	InodeSaveInterval = 60 * time.Second
-
-	// Default save path (unified with internal/app)
-	DefaultInodeMapPath = "/home/pi/STATE/inode_map.json"
 )
 
 // InodeMap manages persistent content -> inode mapping
@@ -43,7 +38,6 @@ type InodeMap struct {
 	shardMask uint64
 
 	// Persistence
-	savePath string
 	dirty    int32 // V298: Atomic dirty flag
 	stopChan chan struct{}
 	stopOnce sync.Once
@@ -75,34 +69,15 @@ type inodeShard struct {
 	fastFileMap map[string]uint64 // "filename.mkv" -> inode
 }
 
-// InodeMapData is the JSON-serializable format (Merged from all shards)
-type InodeMapData struct {
-	Version       int               `json:"version"`
-	Files         map[string]string `json:"files"`
-	Dirs          map[string]string `json:"dirs"`
-	FilenameIndex map[string]string `json:"filename_index"`
-	LastUpdated   string            `json:"last_updated"`
-}
-
-// InodeMapDataV1 for backward compatibility
-type InodeMapDataV1 struct {
-	Version       int               `json:"version"`
-	Files         map[string]uint64 `json:"files"`
-	Dirs          map[string]uint64 `json:"dirs"`
-	FilenameIndex map[string]string `json:"filename_index"`
-	LastUpdated   string            `json:"last_updated"`
-}
-
 // Logger interface for compatibility
 type Logger interface {
 	Printf(format string, v ...interface{})
 }
 
 // NewInodeMap creates a new sharded inode map
-func NewInodeMap(savePath string, logger Logger) *InodeMap {
+func NewInodeMap(logger Logger) *InodeMap {
 	im := &InodeMap{
 		shardMask: 31,
-		savePath:  savePath,
 		stopChan:  make(chan struct{}),
 		logger:    &loggerWrapper{logger},
 	}
@@ -160,13 +135,13 @@ func (w *loggerWrapper) Printf(format string, v ...interface{}) {
 	}
 }
 
-// LoadFromDisk loads the inode map and distributes entries across shards.
-// If SQLite is available (im.db != nil), loads from DB instead of JSON.
+// LoadFromDisk loads the inode map from the state DB and distributes entries across
+// shards; without a DB (tests) the map starts empty.
 func (im *InodeMap) LoadFromDisk() error {
-	if im.db != nil {
-		return im.loadFromDB()
+	if im.db == nil {
+		return nil
 	}
-	return im.loadFromJSON()
+	return im.loadFromDB()
 }
 
 // loadFromDB populates in-memory maps from SQLite.
@@ -212,120 +187,14 @@ func (im *InodeMap) loadFromDB() error {
 	return nil
 }
 
-// loadFromJSON loads from the legacy JSON file (fallback when StateDB is disabled).
-func (im *InodeMap) loadFromJSON() error {
-	data, err := os.ReadFile(im.savePath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			im.logger.Printf("InodeMap: No existing map at %s, starting fresh", im.savePath)
-			return nil
-		}
-		return fmt.Errorf("read inode map: %w", err)
-	}
-
-	// Internal helper to add entries correctly during load
-	addLoadedFile := func(fullPath, key string, inode uint64) {
-		sName := im.getShard(fullPath)
-		sFile := im.getShard(key)
-		sFast := im.getShard(filepath.Base(fullPath))
-
-		sName.mu.Lock()
-		sName.nameMap[fullPath] = key
-		sName.mu.Unlock()
-
-		sFile.mu.Lock()
-		sFile.fileMap[key] = inode
-		sFile.mu.Unlock()
-
-		sFast.mu.Lock()
-		sFast.fastFileMap[filepath.Base(fullPath)] = inode
-		sFast.mu.Unlock()
-	}
-
-	addLoadedDir := func(relPath string, inode uint64) {
-		s := im.getShard(relPath)
-		s.mu.Lock()
-		s.dirMap[relPath] = inode
-		s.mu.Unlock()
-	}
-
-	var totalFiles, totalDirs int
-
-	// First try V2 format (string values)
-	var mapDataV2 InodeMapData
-	if err := json.Unmarshal(data, &mapDataV2); err == nil && mapDataV2.Version == 2 {
-		// Temporary reverse mapping to rebuild relationships
-		tempFileMap := make(map[string]uint64)
-		if mapDataV2.Files != nil {
-			for k, v := range mapDataV2.Files {
-				if inode, err := strconv.ParseUint(v, 10, 64); err == nil {
-					tempFileMap[k] = inode
-				}
-			}
-		}
-
-		if mapDataV2.FilenameIndex != nil {
-			for path, key := range mapDataV2.FilenameIndex {
-				if inode, ok := tempFileMap[key]; ok {
-					addLoadedFile(path, key, inode)
-					totalFiles++
-				}
-			}
-		}
-
-		if mapDataV2.Dirs != nil {
-			for k, v := range mapDataV2.Dirs {
-				if inode, err := strconv.ParseUint(v, 10, 64); err == nil {
-					addLoadedDir(k, inode)
-					totalDirs++
-				}
-			}
-		}
-
-		im.logger.Printf("InodeMap: Loaded V2 format - %d files, %d dirs from %s",
-			totalFiles, totalDirs, im.savePath)
-		return nil
-	}
-
-	// Fallback to V1 format (uint64 struct)
-	var mapDataV1 InodeMapDataV1
-	if err := json.Unmarshal(data, &mapDataV1); err != nil {
-		return fmt.Errorf("unmarshal inode map (tried V2 and V1): %w", err)
-	}
-
-	if mapDataV1.Version == 1 {
-		if mapDataV1.FilenameIndex != nil {
-			for path, key := range mapDataV1.FilenameIndex {
-				if inode, ok := mapDataV1.Files[key]; ok {
-					addLoadedFile(path, key, inode)
-					totalFiles++
-				}
-			}
-		}
-		if mapDataV1.Dirs != nil {
-			for k, v := range mapDataV1.Dirs {
-				addLoadedDir(k, v)
-				totalDirs++
-			}
-		}
-		im.logger.Printf("InodeMap: Loaded V1 format - %d files, %d dirs from %s (will save as V2)",
-			totalFiles, totalDirs, im.savePath)
-		im.setDirty(true)
-	}
-
-	return nil
-}
-
-// SaveToDisk persists the inode map.
-// If SQLite is available, writes to DB; otherwise falls back to JSON.
+// SaveToDisk persists the inode map to the state DB; without a DB it stays in memory.
 func (im *InodeMap) SaveToDisk() error {
 	im.saveMu.Lock()
 	defer im.saveMu.Unlock()
-
-	if im.db != nil {
-		return im.saveToDB()
+	if im.db == nil {
+		return nil
 	}
-	return im.saveToJSON()
+	return im.saveToDB()
 }
 
 // saveToDB writes all shard entries to SQLite in a single transaction.
@@ -423,63 +292,6 @@ func splitInodeKey(key string) (string, int) {
 		return parts[0], 0
 	}
 	return parts[0], idx
-}
-
-// saveToJSON persists to the legacy JSON file (fallback when StateDB is disabled).
-func (im *InodeMap) saveToJSON() error {
-	mergedFiles := make(map[string]string)
-	mergedDirs := make(map[string]string)
-	mergedNames := make(map[string]string)
-
-	for _, s := range im.shards {
-		s.mu.RLock()
-		for k, v := range s.fileMap {
-			mergedFiles[k] = strconv.FormatUint(v, 10)
-		}
-		for k, v := range s.dirMap {
-			mergedDirs[k] = strconv.FormatUint(v, 10)
-		}
-		for k, v := range s.nameMap {
-			mergedNames[k] = v
-		}
-		s.mu.RUnlock()
-	}
-
-	mapData := InodeMapData{
-		Version:       2,
-		Files:         mergedFiles,
-		Dirs:          mergedDirs,
-		FilenameIndex: mergedNames,
-		LastUpdated:   time.Now().UTC().Format(time.RFC3339),
-	}
-
-	data, err := json.MarshalIndent(mapData, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal inode map: %w", err)
-	}
-
-	dir := filepath.Dir(im.savePath)
-	tmpFile, err := os.CreateTemp(dir, "inode_map-*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp file: %w", err)
-	}
-	tmpPath := tmpFile.Name()
-
-	if _, err := tmpFile.Write(data); err != nil {
-		tmpFile.Close()
-		os.Remove(tmpPath)
-		return fmt.Errorf("write temp file: %w", err)
-	}
-	tmpFile.Close()
-
-	if err := os.Rename(tmpPath, im.savePath); err != nil {
-		os.Remove(tmpPath)
-		return fmt.Errorf("rename temp file: %w", err)
-	}
-
-	im.setDirty(false)
-	im.logger.Printf("InodeMap: Saved %d files, %d dirs to %s", len(mergedFiles), len(mergedDirs), im.savePath)
-	return nil
 }
 
 func (im *InodeMap) StartBackgroundSaver() {
@@ -766,9 +578,4 @@ func ExtractHashAndIndex(url string) (string, int) {
 	}
 
 	return hash, index
-}
-
-// GetDefaultInodeMapPath returns the default save path for the inode map.
-func GetDefaultInodeMapPath(stateDir string) string {
-	return filepath.Join(stateDir, "inode_map.json")
 }

@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
+	"sync"
 	"time"
 )
 
@@ -60,26 +58,21 @@ type DiscoveryState struct {
 	// group: each run tries them again until the attempt cap.
 	Replacements map[string]pendingReplacement `json:"replacements,omitempty"`
 
-	// importedByHash indexes the import tool's albums by torrent, for the reaper.
-	importedByHash map[string]reapedAlbum
-	path           string
+	store DiscoveryStore
 }
 
 // loadedStateVersion is the schema this binary writes and understands.
 const loadedStateVersion = 1
 
-// LoadDiscoveryState loads the state or creates an empty one. A missing file is a
-// first run, not an error; a corrupt file is quarantined (renamed .bad-*) and the
-// run starts fresh, because an unattended weekly job must not stay stuck on a
-// damaged cache forever. A relative path is resolved against the working directory
-// once, so a cron and a manual run cannot end up with two different states.
-func LoadDiscoveryState(path string) (*DiscoveryState, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return nil, fmt.Errorf("state path: %w", err)
-	}
-	path = abs
-	state := &DiscoveryState{
+// DiscoveryStore keeps the discovery state as one document: the state DB.
+type DiscoveryStore interface {
+	MusicState() (doc []byte, ok bool, err error)
+	SaveMusicState(doc []byte) error
+	QuarantineMusicState(doc []byte) error
+}
+
+func freshDiscoveryState(store DiscoveryStore) *DiscoveryState {
+	return &DiscoveryState{
 		Version:      loadedStateVersion,
 		Releases:     map[string]string{},
 		Recordings:   map[string][]RecordingRelease{},
@@ -87,34 +80,34 @@ func LoadDiscoveryState(path string) (*DiscoveryState, error) {
 		Neighbours:   map[string]artistNeighbours{},
 		DeadTorrents: map[string]time.Time{},
 		Replacements: map[string]pendingReplacement{},
-		path:         path,
+		store:        store,
 	}
-	data, err := os.ReadFile(path)
+}
+
+// LoadDiscoveryState loads the state or creates an empty one. No stored state is a
+// first run, not an error; a corrupt one is quarantined and the run starts fresh,
+// because an unattended weekly job must not stay stuck on a damaged cache forever.
+// A nil store keeps the state in memory only.
+func LoadDiscoveryState(store DiscoveryStore) (*DiscoveryState, error) {
+	state := freshDiscoveryState(store)
+	if store == nil {
+		return state, nil
+	}
+	data, ok, err := store.MusicState()
 	if err != nil {
-		if os.IsNotExist(err) {
-			return state, nil
-		}
 		return nil, err
 	}
+	if !ok {
+		return state, nil
+	}
 	if err := json.Unmarshal(data, state); err != nil {
-		quarantine := fmt.Sprintf("%s.bad-%d", path, time.Now().Unix())
-		if renameErr := os.Rename(path, quarantine); renameErr != nil {
-			return nil, fmt.Errorf("state %s is corrupt and cannot be quarantined: %w", path, err)
+		if qerr := store.QuarantineMusicState(data); qerr != nil {
+			return nil, fmt.Errorf("state is corrupt (%v) and cannot be quarantined: %w", err, qerr)
 		}
-		fresh := &DiscoveryState{
-			Version:      loadedStateVersion,
-			Releases:     map[string]string{},
-			Recordings:   map[string][]RecordingRelease{},
-			Albums:       map[string]discoveryAlbum{},
-			Neighbours:   map[string]artistNeighbours{},
-			DeadTorrents: map[string]time.Time{},
-			Replacements: map[string]pendingReplacement{},
-			path:         path,
-		}
-		return fresh, nil
+		return freshDiscoveryState(store), nil
 	}
 	if state.Version > loadedStateVersion {
-		return nil, fmt.Errorf("state %s was written by a newer version (%d > %d)", path, state.Version, loadedStateVersion)
+		return nil, fmt.Errorf("state was written by a newer version (%d > %d)", state.Version, loadedStateVersion)
 	}
 	if state.Version == 0 {
 		state.Version = loadedStateVersion
@@ -137,30 +130,19 @@ func LoadDiscoveryState(path string) (*DiscoveryState, error) {
 	if state.Replacements == nil {
 		state.Replacements = map[string]pendingReplacement{}
 	}
-	state.path = path
+	state.store = store
 	return state, nil
 }
 
-// lockDiscoveryState takes an exclusive advisory lock for the duration of the run:
-// the Sunday job and a manual run must not load the same state and then overwrite
-// each other's outcomes (last writer wins). The lock is released by the process
-// anyway, so a crash leaves no stale lock behind.
-func lockDiscoveryState(path string) (func(), error) {
-	if path == "" {
-		return func() {}, nil
+// discoveryRun keeps two runs in this process from loading the same state and then
+// overwriting each other's outcomes (last writer wins).
+var discoveryRun sync.Mutex
+
+func lockDiscoveryState() (func(), error) {
+	if !discoveryRun.TryLock() {
+		return nil, fmt.Errorf("another discovery run is in progress")
 	}
-	file, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o644)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		file.Close()
-		return nil, fmt.Errorf("another discovery run is in progress (%s)", path)
-	}
-	return func() {
-		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-		file.Close()
-	}, nil
+	return discoveryRun.Unlock, nil
 }
 
 // setAlbumStatus records an outcome. A failure parks the album once the attempts
@@ -189,8 +171,8 @@ type reapedAlbum struct {
 	artist, title, rgID, releaseID string
 }
 
-// reapedIdentity finds the album a reaped torrent carried: in the discovery entries
-// first, then in the import tool's state. Albums added by hand have neither.
+// reapedIdentity finds the album a reaped torrent carried in the discovery entries.
+// Albums added by hand have none.
 func (s *DiscoveryState) reapedIdentity(hash string) (reapedAlbum, bool) {
 	hash = strings.ToLower(hash)
 	for rgID, entry := range s.Albums {
@@ -198,8 +180,7 @@ func (s *DiscoveryState) reapedIdentity(hash string) (reapedAlbum, bool) {
 			return reapedAlbum{artist: entry.Artist, title: entry.Title, rgID: rgID}, true
 		}
 	}
-	album, ok := s.importedByHash[hash]
-	return album, ok && album.rgID != ""
+	return reapedAlbum{}, false
 }
 
 // markDeadTorrents records the torrents the reaper removed and forgets the discovery
@@ -233,30 +214,6 @@ func (s *DiscoveryState) deadTorrent(hash string, now time.Time) bool {
 	return ok && now.Sub(at) < parkedRetryAfter
 }
 
-// MergeImportState warms the release cache with the answers the import tool already
-// paid for: the same Plex album was resolved to its release group once, and a weekly
-// discovery run must not ask MusicBrainz three thousand times again.
-func (s *DiscoveryState) MergeImportState(imports *State) {
-	if imports == nil {
-		return
-	}
-	if s.importedByHash == nil {
-		s.importedByHash = map[string]reapedAlbum{}
-	}
-	for _, entry := range imports.Albums {
-		if entry.TorrentHash != "" {
-			s.importedByHash[strings.ToLower(entry.TorrentHash)] = reapedAlbum{
-				artist: entry.Artist, title: entry.Title, rgID: entry.ReleaseGroupID, releaseID: entry.ReleaseID,
-			}
-		}
-		if entry.ReleaseID != "" && entry.ReleaseGroupID != "" {
-			if _, ok := s.Releases[entry.ReleaseID]; !ok {
-				s.Releases[entry.ReleaseID] = entry.ReleaseGroupID
-			}
-		}
-	}
-}
-
 // recordingCache answers a recording resolution already paid for.
 func (s *DiscoveryState) recordingCache(recordingMBID string) ([]RecordingRelease, bool) {
 	releases, ok := s.Recordings[recordingMBID]
@@ -267,23 +224,16 @@ func (s *DiscoveryState) setRecordingCache(recordingMBID string, releases []Reco
 	s.Recordings[recordingMBID] = releases
 }
 
-// Save writes the state atomically: a crash mid-run must not truncate the cache.
+// Save stores the state whole: a checkpoint or the end of a run.
 func (s *DiscoveryState) Save() error {
-	if s.path == "" {
+	if s.store == nil {
 		return nil
 	}
-	data, err := json.MarshalIndent(s, "", "  ")
+	data, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
-	temp := s.path + ".tmp"
-	if err := os.WriteFile(temp, data, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(temp, s.path); err != nil {
-		return fmt.Errorf("rename state: %w", err)
-	}
-	return nil
+	return s.store.SaveMusicState(data)
 }
 
 // recommendation is one surviving LB recording with the releases it maps to.
@@ -568,7 +518,7 @@ func stamp(cands []candidate, source string, summary *DiscoverSummary) []candida
 // never aborts the run; only an unreachable source does, and a failed listening
 // discovery still lets the new albums through.
 func (r *DiscoverRunner) Run(ctx context.Context) (summary DiscoverSummary, err error) {
-	unlock, err := lockDiscoveryState(r.State.path)
+	unlock, err := lockDiscoveryState()
 	if err != nil {
 		return summary, err
 	}
@@ -1113,16 +1063,6 @@ func seedSections(configured string, sections []Section) []string {
 		}
 	}
 	return keys
-}
-
-// RunDryRun is Run with no pacing and no Library API write: the plan (including the
-// torrent each album would take) is printed, nothing is imported.
-func (r *DiscoverRunner) RunDryRun(ctx context.Context, dry bool) (DiscoverSummary, error) {
-	r.Options.DryRun = dry
-	if dry {
-		r.Options.Pace = 0
-	}
-	return r.Run(ctx)
 }
 
 // recordingReleases resolves a recording through the state cache: the answer never

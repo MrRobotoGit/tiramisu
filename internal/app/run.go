@@ -106,7 +106,7 @@ func Run(version string) {
 			dbPath = filepath.Dir(exe)
 		}
 	}
-	// The engine's legacy state (config.db, settings.json, trackers.txt, blocklist) lives in
+	// The engine's legacy state (config.db, settings.json, blocklist) lives in
 	// --path; older Docker installs wrote it to the working directory: move it first.
 	engineStateDir = dbPath
 	if dbPath != "" {
@@ -195,7 +195,6 @@ func Run(version string) {
 	warmup.TailFetch = nativeBridge.PrefetchBlock
 	warmup.TailFillYield = func(hash string, _ int) bool { return hashInPlayback(hash) }
 	warmup.TailPaused = streamer.ErrPaused
-	go registry.StartRegistryWatchdog(backgroundStopChan)
 	go natpmp.NatpmpLoop(backgroundStopChan, gc().NatPMP, logger, host.PeerPort())
 
 	masterDataSemaphore = make(chan struct{}, gc().MasterConcurrencyLimit)
@@ -240,20 +239,19 @@ func Run(version string) {
 	metaCache = cache.NewLRUCache(gc().MetadataCacheSize, 24*time.Hour)
 
 	// Deterministic inode map ensures Plex doesn't see "new files" after restarts.
-	if err := InitGlobalInodeMap(GetStateDir(), logger); err != nil {
-		logger.Printf("WARNING: Failed to initialize inode map: %v (falling back to filename hash)", err)
-	}
+	InitGlobalInodeMap(logger)
 
 	// The state DB, opened at start-up for the configuration, also holds the engine state.
 	{
 		stateDB = configBoot.DB
 		{
-			// Migrate JSON files if needed; on failure the state falls back to JSON, but the
-			// DB stays open: the configuration lives there.
+			// A legacy JSON import that fails leaves its table untouched and its file in
+			// place for the next boot; the state stays in the DB either way.
 			if err := stateDB.MigrateFromJSON(GetStateDir()); err != nil {
-				logger.Printf("WARNING: StateDB migration failed: %v (falling back to JSON)", err)
-				stateDB = nil
-			} else {
+				logger.Printf("WARNING: StateDB legacy import failed: %v (retried at the next start)", err)
+			}
+			stateDB.ImportLegacyState(GetStateDir())
+			{
 				// Wire up DB to InodeMap, then reload from DB (covers boot 2+ where JSON is gone)
 				globalInodeMap.SetDB(stateDB)
 				if err := globalInodeMap.LoadFromDisk(); err != nil {
@@ -262,7 +260,6 @@ func Run(version string) {
 				registry.SetRegistryDB(stateDB)
 				// V750: Restore playback states from previous sessions
 				restorePlaybackStates(stateDB)
-				registry.SetStateDir(GetStateDir())
 				logger.Printf("[StateDB] Active: %s", configBoot.DBPath)
 
 				// V304 ban persistence: restore prior bans (30-day TTL) and persist new ones.
@@ -325,7 +322,7 @@ func Run(version string) {
 	globalCleanupManager.Start()
 
 	globalTorrentRemover = autoremove.New(nativeBridge, logger, autoremove.Deps{
-		StateDir:      GetStateDir,
+		Blacklist:     stateDB,
 		AudioRegistry: audioOwnershipRegistry,
 		ClearNegative: func(hash string) {
 			if globalSyncCacheManager != nil {
@@ -333,7 +330,7 @@ func Run(version string) {
 			}
 		},
 	})
-	globalSyncCacheManager = syncercache.NewSyncCacheManager(GetStateDir(), logger)
+	globalSyncCacheManager = syncercache.NewSyncCacheManager(logger)
 
 	// V1.7.1: Wire up StateDB to sync cache manager (after it's created)
 	if stateDB != nil {
@@ -676,8 +673,6 @@ func Run(version string) {
 			WatchlistSync: scheduler.WatchlistSyncConfig(gc().Scheduler.WatchlistSync),
 		}
 
-		statePath := filepath.Join(GetStateDir(), "scheduler_state.json")
-
 		logsDir := gc().LogDir
 
 		// Start midnight log truncation
@@ -735,7 +730,7 @@ func Run(version string) {
 				PlexMusicLib: strconv.Itoa(gc().Plex.MusicLibraryID),
 				LibraryURL:   fmt.Sprintf("http://127.0.0.1:%d", gc().MetricsPort),
 				LibraryToken: authSvc.InternalToken(),
-				StateDir:     GetStateDir(),
+				State:        stateDB,
 				LogsDir:      logsDir,
 				ProwlarrCfg:  gc().Prowlarr,
 				Discovery:    gc().MusicDiscovery,
@@ -760,7 +755,7 @@ func Run(version string) {
 			}),
 		}
 
-		sched = scheduler.New(schedCfg, syncers, statePath)
+		sched = scheduler.New(schedCfg, syncers, stateDB, logger.Printf)
 		sched.SetAfterJob(friendlib.AfterSync)
 		sched.SetHold(eng.Friends().LibraryMaster)
 
@@ -877,10 +872,10 @@ func Run(version string) {
 		library.NewHandler(libMgr).Mount(http.DefaultServeMux)
 		lv := libraryview.Register(http.DefaultServeMux, libraryview.Deps{Cache: stateDB, LocalChange: libMgr.LocalChange, Library: libMgr, DB: stateDB, Logf: logger.Printf, MediaServer: func() (string, string) { return gc().MediaServerType, gc().Plex.URL }, TMDBKey: func() string { return gc().TMDBAPIKey }, PosterDir: filepath.Join(GetStateDir(), "posters"), Remove: libMgr.Remove, TV: func() any { return sched.Job("tv") }, TVHeld: func() string { return sched.Held("tv") }, BlacklistHash: func(h string) error { return globalTorrentRemover.BlacklistHash(h) }})
 		mcp.Register(http.DefaultServeMux, mcp.Deps{
-			Library:  libMgr,
-			Config:   gc,
-			StateDir: GetStateDir,
-			Version:  AppVersion, Cache: stateDB,
+			Library:   libMgr,
+			Config:    gc,
+			Blacklist: stateDB,
+			Version:   AppVersion, Cache: stateDB,
 			Logger:        logger,
 			Series:        lv,
 			InternalToken: authSvc.InternalToken(),

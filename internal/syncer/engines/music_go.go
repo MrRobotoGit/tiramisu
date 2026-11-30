@@ -19,10 +19,10 @@ import (
 type MusicSyncConfig struct {
 	PlexURL      string
 	PlexToken    string
-	PlexMusicLib string // Plex artist section the seed index reads first
-	LibraryURL   string // e.g. http://127.0.0.1:9080
-	LibraryToken string // engine-internal token, accepted while sign-in is on
-	StateDir     string
+	PlexMusicLib string                     // Plex artist section the seed index reads first
+	LibraryURL   string                     // e.g. http://127.0.0.1:9080
+	LibraryToken string                     // engine-internal token, accepted while sign-in is on
+	State        musicimport.DiscoveryStore // the state DB
 	LogsDir      string
 	ProwlarrCfg  prowlarr.ConfigProwlarr
 	Discovery    config.MusicDiscoveryConfig
@@ -48,10 +48,6 @@ func NewMusicSyncEngine(cfg MusicSyncConfig) *MusicSyncEngine {
 }
 
 func (e *MusicSyncEngine) Name() string { return "music" }
-
-func (e *MusicSyncEngine) statePath() string {
-	return filepath.Join(e.cfg.StateDir, "music-discovery-state.json")
-}
 
 // musicSection picks the Plex section the seed index reads: the configured one, or
 // the first artist section when the config never set it (an unset int reaches the
@@ -83,14 +79,9 @@ func (e *MusicSyncEngine) Run(ctx context.Context) error {
 	}
 	indexer := prowlarr.NewClient(e.cfg.ProwlarrCfg)
 
-	state, err := musicimport.LoadDiscoveryState(e.statePath())
+	state, err := musicimport.LoadDiscoveryState(e.cfg.State)
 	if err != nil {
 		return fmt.Errorf("state: %w", err)
-	}
-	// The import tool's state (when co-located) carries the release group of every
-	// album it filed: a free warm cache, not a second source of truth.
-	if imports, err := musicimport.LoadState(filepath.Join(e.cfg.StateDir, "musicimport-state.json")); err == nil {
-		state.MergeImportState(imports)
 	}
 	sections, err := server.ArtistSections(ctx)
 	if err != nil {

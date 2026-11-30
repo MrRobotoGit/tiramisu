@@ -371,7 +371,7 @@ func (s *server) getJob(ctx context.Context, _ *sdk.CallToolRequest, in JobInput
 	case *library.InspectResponse:
 		out.Inspect = r
 	case *albumJob:
-		out.Album = albumView(r)
+		out.Album = s.albumView(r)
 	case *AlbumAdded:
 		out.Added = r
 	case *musicimport.PackSplit:

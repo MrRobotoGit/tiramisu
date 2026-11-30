@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -93,8 +92,8 @@ type WatchlistSyncConfig struct {
 }
 
 // New creates a Scheduler.
-func New(cfg SchedulerConfig, jobs map[string]Syncer, statePath string) *Scheduler {
-	ss, _ := NewStateStore(statePath)
+func New(cfg SchedulerConfig, jobs map[string]Syncer, store JobStore, logf func(string, ...any)) *Scheduler {
+	ss := NewStateStore(store, logf)
 
 	s := &Scheduler{
 		cfg:     cfg,
@@ -396,35 +395,43 @@ func nextRunTime(enabled bool, daysOfWeek []int, hour, minute int) time.Time {
 
 // --- StateStore (embedded to avoid import cycles with engines) ---
 
-// stateFile is the on-disk format.
-type stateFile struct {
-	Jobs map[string]*JobState `json:"jobs"`
+// JobStore keeps each job's state as a JSON document: the state DB.
+type JobStore interface {
+	SchedulerJobs() (map[string][]byte, error)
+	SaveSchedulerJobs(map[string][]byte) error
 }
 
-// StateStore persists JobState to a JSON file with atomic writes.
+// StateStore holds the jobs' state and persists it to the JobStore.
 type StateStore struct {
-	path string
-	mu   sync.Mutex
-	jobs map[string]*JobTracker
+	store JobStore
+	logf  func(string, ...any)
+	mu    sync.Mutex
+	jobs  map[string]*JobTracker
 }
 
-// NewStateStore loads or creates the state file.
-func NewStateStore(path string) (*StateStore, error) {
-	ss := &StateStore{
-		path: path,
-		jobs: make(map[string]*JobTracker),
+// NewStateStore loads the stored state; a store that cannot be read starts empty.
+func NewStateStore(store JobStore, logf func(string, ...any)) *StateStore {
+	if logf == nil {
+		logf = func(string, ...any) {}
 	}
-
-	if data, err := os.ReadFile(path); err == nil {
-		var sf stateFile
-		if err := json.Unmarshal(data, &sf); err == nil {
-			for name, js := range sf.Jobs {
-				ss.jobs[name] = &JobTracker{state: *js}
-			}
+	ss := &StateStore{store: store, logf: logf, jobs: make(map[string]*JobTracker)}
+	if store == nil {
+		return ss
+	}
+	docs, err := store.SchedulerJobs()
+	if err != nil {
+		logf("[Scheduler] WARNING: cannot read the job state: %v", err)
+		return ss
+	}
+	for name, doc := range docs {
+		var js JobState
+		if err := json.Unmarshal(doc, &js); err != nil {
+			logf("[Scheduler] WARNING: job %s state unreadable: %v", name, err)
+			continue
 		}
+		ss.jobs[name] = &JobTracker{state: js}
 	}
-
-	return ss, nil
+	return ss
 }
 
 // Tracker returns the JobTracker for a named job, creating if needed.
@@ -452,31 +459,27 @@ func (ss *StateStore) Status() map[string]JobState {
 	return result
 }
 
-// Save persists all job states to disk atomically.
+// Save persists all job states.
 func (ss *StateStore) Save() error {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
-
-	sf := stateFile{Jobs: make(map[string]*JobState)}
+	if ss.store == nil {
+		return nil
+	}
+	docs := make(map[string][]byte, len(ss.jobs))
 	for name, jt := range ss.jobs {
 		js := jt.Snapshot()
-		sf.Jobs[name] = &js
+		doc, err := json.Marshal(js)
+		if err != nil {
+			return fmt.Errorf("marshal state: %w", err)
+		}
+		docs[name] = doc
 	}
-
-	data, err := json.MarshalIndent(sf, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal state: %w", err)
+	if err := ss.store.SaveSchedulerJobs(docs); err != nil {
+		ss.logf("[Scheduler] WARNING: cannot save the job state: %v", err)
+		return err
 	}
-
-	tmp := ss.path + ".tmp"
-	if err := os.MkdirAll(filepath.Dir(tmp), 0755); err != nil {
-		return fmt.Errorf("mkdir state dir: %w", err)
-	}
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
-		return fmt.Errorf("write state tmp: %w", err)
-	}
-
-	return os.Rename(tmp, ss.path)
+	return nil
 }
 
 // JobTracker is a thread-safe view of a single job's state.

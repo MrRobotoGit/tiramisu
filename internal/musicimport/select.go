@@ -24,24 +24,6 @@ type Candidate struct {
 
 const minAlbumBytes = 15 << 20 // an album below 15 MB is not a lossless release
 
-// SelectCandidate returns the best lossless torrent for an album, preferring one
-// whose hash is already known. ok is false when nothing qualifies: Phase 1 files
-// FLAC only, so an MP3-only album is left for a later pass instead of being
-// imported in a worse format, and a torrent the swarm has abandoned is not worth
-// a projection.
-func SelectCandidate(results []prowlarr.ProwlarrResult, artist, album string, minSeeders int, maxSizeBytes int64) (Candidate, bool) {
-	candidates := SelectCandidates(results, artist, album, minSeeders, maxSizeBytes, 5)
-	for _, candidate := range candidates {
-		if candidate.Hash != "" {
-			return candidate, true
-		}
-	}
-	if len(candidates) > 0 {
-		return candidates[0], true
-	}
-	return Candidate{}, false
-}
-
 // SelectCandidates scores and ranks every qualifying result, best first, so a
 // caller can fall back to the next one when a hash cannot be resolved.
 func SelectCandidates(results []prowlarr.ProwlarrResult, artist, album string, minSeeders int, maxSizeBytes int64, limit int) []Candidate {

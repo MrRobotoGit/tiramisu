@@ -1,35 +1,38 @@
 package engines
 
 import (
-	"encoding/json"
-	"errors"
-	"io/fs"
 	"log"
-	"os"
 )
 
-// readBlacklist reads blacklist.json for a run. ok is false when the list in memory should be
-// kept: the file exists but cannot be read or parsed. A missing file is an empty list.
-func readBlacklist(path string, logger *log.Logger) (BlacklistData, bool) {
-	empty := BlacklistData{Hashes: make(map[string]string), Titles: []string{}}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return empty, true
+// BlacklistStore is where the blacklist lives: the state DB.
+type BlacklistStore interface {
+	Blacklist() (map[string]string, []string, error)
+}
+
+// readBlacklist reads the blacklist for a run. ok is false when the list in memory should be
+// kept: the store cannot be read. No store is an empty list.
+func readBlacklist(store BlacklistStore, logger *log.Logger) (BlacklistData, bool) {
+	if store == nil {
+		return BlacklistData{Hashes: make(map[string]string), Titles: []string{}}, true
 	}
+	hashes, titles, err := store.Blacklist()
 	if err != nil {
 		logger.Printf("WARNING: cannot read the blacklist, keeping the one loaded before: %v", err)
 		return BlacklistData{}, false
 	}
-	var bl BlacklistData
-	if err := json.Unmarshal(data, &bl); err != nil {
-		logger.Printf("WARNING: the blacklist does not parse, keeping the one loaded before: %v", err)
-		return BlacklistData{}, false
+	if hashes == nil {
+		hashes = make(map[string]string)
 	}
-	if bl.Hashes == nil {
-		bl.Hashes = make(map[string]string)
+	if titles == nil {
+		titles = []string{}
 	}
-	if bl.Titles == nil {
-		bl.Titles = []string{}
+	return BlacklistData{Hashes: hashes, Titles: titles}, true
+}
+
+// loadBlacklist is the list a new engine starts from: empty when the store cannot be read.
+func loadBlacklist(store BlacklistStore, logger *log.Logger) BlacklistData {
+	if bl, ok := readBlacklist(store, logger); ok {
+		return bl
 	}
-	return bl, true
+	return BlacklistData{Hashes: make(map[string]string), Titles: []string{}}
 }

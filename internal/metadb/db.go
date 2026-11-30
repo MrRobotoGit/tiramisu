@@ -346,6 +346,18 @@ CREATE TABLE IF NOT EXISTS metadata_failures (
 	if err := d.execUpstreamSchema(); err != nil {
 		return err
 	}
+	if err := d.execStateSchema(); err != nil {
+		return err
+	}
+	if err := d.execSchedulerSchema(); err != nil {
+		return err
+	}
+	if err := d.execMovieCacheSchema(); err != nil {
+		return err
+	}
+	if err := d.execMusicStateSchema(); err != nil {
+		return err
+	}
 	return d.execAudioSchema()
 }
 
