@@ -297,7 +297,7 @@ var Groups = []Group{
 		{
 			Method: "POST", Path: "/api/library/search-album", Summary: "Search the releases of an album",
 			Desc: "Starts a job with the music sync's own search: Prowlarr, lossless only (FLAC), seeder floor and size cap from Music discovery. " +
-				"The job's album holds the candidates; a warning means rg_id may name another album, and an rg_id MusicBrainz does not know fails the job. MCP: search_album.",
+				"The job's album holds the candidates; a warning means rg_id may name another album, and an rg_id MusicBrainz does not know fails the job. Without rg_id, if MusicBrainz is busy the candidates still come with a warning and add-album identifies the album. MCP: search_album.",
 			ParamsIn: "body",
 			Params: []Param{
 				{"artist", "string", true, "From resolve-album"},

@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -463,23 +464,15 @@ func (s *server) searchAlbum(_ context.Context, _ *sdk.CallToolRequest, in Album
 		var warning string
 		var err error
 		if in.RGID == "" {
-			// A Deezer result: the tracklist and ids are MusicBrainz's, so the album must be there.
-			g, ok, ferr := s.deps.Backend.FindAlbum(ctx, in.Artist, in.Album)
+			id, ierr := s.identifyAlbum(ctx, in.Artist, in.Album)
 			switch {
-			case ferr != nil:
-				return nil, fmt.Errorf("MusicBrainz could not be reached to identify %s / %s, try again in a moment: %w", in.Artist, in.Album, ferr)
-			case !ok || g.ID == "":
-				return nil, fmt.Errorf("MusicBrainz has no release group for %s / %s, and filing needs its track ids: look for another edition of the album", in.Artist, in.Album)
-			}
-			in.RGID = g.ID
-			if !musicimport.MatchesAlbum(g, in.Artist, in.Album) {
-				warning = fmt.Sprintf("MusicBrainz names it %s / %s: that tracklist would be filed", g.Artist, g.Title)
-			} else if g.Title != "" {
-				// MusicBrainz's spelling names the folder, as the music sync's does.
-				in.Album = g.Title
-				if g.Artist != "" {
-					in.Artist = g.Artist
-				}
+			case errors.Is(ierr, errMusicBrainzDown):
+				// The releases do not need MusicBrainz: show them, identify when one is added.
+				warning = "MusicBrainz is busy: the album is identified when a release is added"
+			case ierr != nil:
+				return nil, ierr
+			default:
+				in.Artist, in.Album, in.RGID, warning = id.artist, id.album, id.rgID, id.warning
 			}
 		} else if warning, err = s.checkReleaseGroup(ctx, in.Artist, in.Album, in.RGID); err != nil {
 			return nil, err
@@ -519,7 +512,18 @@ func (s *server) addAlbum(ctx context.Context, _ *sdk.CallToolRequest, in AddAlb
 	}
 	cand := *chosen
 	job, err := s.jobs.Start("add_album", func(ctx context.Context) (any, error) {
-		res, err := s.deps.Backend.AddAlbum(ctx, aj.Artist, aj.Album, aj.RGID, cand)
+		artist, album, rgID := aj.Artist, aj.Album, aj.RGID
+		if rgID == "" { // MusicBrainz was busy during the search
+			id, err := s.identifyAlbum(ctx, artist, album)
+			if err != nil {
+				return nil, err
+			}
+			if id.warning != "" { // nobody saw it before choosing: never file another album's tracklist
+				return nil, fmt.Errorf("%s: search the album again to see that before adding", id.warning)
+			}
+			artist, album, rgID = id.artist, id.album, id.rgID
+		}
+		res, err := s.deps.Backend.AddAlbum(ctx, artist, album, rgID, cand)
 		if err != nil {
 			return nil, err
 		}
@@ -533,6 +537,33 @@ func (s *server) addAlbum(ctx context.Context, _ *sdk.CallToolRequest, in AddAlb
 		return errResult(err), JobStarted{}, nil
 	}
 	return nil, JobStarted{JobID: job.ID}, nil
+}
+
+// errMusicBrainzDown is a release group search MusicBrainz could not answer.
+var errMusicBrainzDown = errors.New("MusicBrainz could not be reached")
+
+type albumIdentity struct{ artist, album, rgID, warning string }
+
+// identifyAlbum finds the release group of a Deezer result: the tracklist and ids are
+// MusicBrainz's, so the album must be there. MusicBrainz's spelling names the folder.
+func (s *server) identifyAlbum(ctx context.Context, artist, album string) (albumIdentity, error) {
+	g, ok, err := s.deps.Backend.FindAlbum(ctx, artist, album)
+	switch {
+	case err != nil:
+		return albumIdentity{}, fmt.Errorf("%w to identify %s / %s, try again in a moment: %v", errMusicBrainzDown, artist, album, err)
+	case !ok || g.ID == "":
+		return albumIdentity{}, fmt.Errorf("MusicBrainz has no release group for %s / %s, and filing needs its track ids: look for another edition of the album", artist, album)
+	}
+	id := albumIdentity{artist: artist, album: album, rgID: g.ID}
+	if !musicimport.MatchesAlbum(g, artist, album) {
+		id.warning = fmt.Sprintf("MusicBrainz names it %s / %s: that tracklist would be filed", g.Artist, g.Title)
+	} else if g.Title != "" {
+		id.album = g.Title
+		if g.Artist != "" {
+			id.artist = g.Artist
+		}
+	}
+	return id, nil
 }
 
 // checkReleaseGroup holds rg_id to the album it is filed under: add_album reads the

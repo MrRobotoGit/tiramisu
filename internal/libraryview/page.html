@@ -981,7 +981,7 @@
     addAbort?.abort();
     addAbort = new AbortController();
     const signal = addAbort.signal, ask = (url, body) => getJSON(url, { method: 'POST', signal, headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    add.q = q; add.titles = []; add.albums = []; add.err = ''; add.busy = q.length >= 3; add.albumsAll = false;
+    add.q = q; add.titles = []; add.albums = []; add.err = ''; add.busy = q.length >= 3;
     add.srcs = [{ name: 'TMDB films', n: null }, { name: 'TMDB series', n: null }, { name: 'MusicBrainz', n: null }];
     if (q.length < 3) { renderAdd(); return; }
     add.t0 = Date.now();
@@ -1043,12 +1043,9 @@
         <span class="ti" title="${esc(t.title)}">${esc(t.title)}</span>
         <span class="kind"><span class="chip-tag">${t.kind === 'movie' ? 'Film' : 'Series'}</span>${esc(t.year || '')}</span></button>`).join('');
     add.shown = titles;
-    const albumsShown = add.albumsAll ? albums : albums.slice(0, 8);
     const warn = (add.kind === 'all' || add.kind === 'album') && add.albumWarn ? `<p class="note err-text" style="grid-column: 1 / -1; margin: 4px 0">${esc(add.albumWarn)}</p>` : '';
-    $('add-albums').innerHTML = !albums.length ? (warn ? `<span class="sub-label">Albums</span>${warn}` : '') : `<span class="sub-label">Albums</span>${warn}` + albumsShown.map((a, i) => `<button type="button" class="album" data-add-album="${i}"><span class="cv">${albumImg(a)}</span>
-        <div class="na"><span class="al"><span>${esc(a.title)}</span></span><span class="ar">${esc(a.artist)}</span></div><span class="mo">${esc(a.year || '')}</span></button>`).join('')
-      + (albums.length > albumsShown.length ? `<button type="button" class="btn sm ghost more" id="add-albums-more">Show ${num(albums.length - albumsShown.length)} more</button>` : '');
-    $('add-albums-more')?.addEventListener('click', () => { add.albumsAll = true; renderAdd(); });
+    $('add-albums').innerHTML = !albums.length ? (warn ? `<span class="sub-label">Albums</span>${warn}` : '') : `<span class="sub-label">Albums</span>${warn}` + albums.map((a, i) => `<button type="button" class="album" data-add-album="${i}"><span class="cv">${albumImg(a)}</span>
+        <div class="na"><span class="al"><span>${esc(a.title)}</span></span><span class="ar">${esc(a.artist)}</span></div><span class="mo">${esc(a.year || '')}</span></button>`).join('');
     add.shownAlbums = albums;
     const empty = !titles.length && !albums.length;
     $('add-note').textContent = empty ? (add.err || `Nothing to add for “${add.q}”.`)

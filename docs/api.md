@@ -211,8 +211,8 @@ curl -s -X POST -d '{"type":"tv","imdb":"tt…","tmdb_id":12345,"seasons":[2]}' 
 
 # Albums: free text on Deezer, MusicBrainz when Deezer fails (an artist's name lists
 # its discography first; a Deezer result has deezer_id and no rg_id, which search-album
-# then resolves), or artist/album; then the music sync's own search (lossless only,
-# seeder floor and size cap from Music discovery)
+# then resolves, or add-album when MusicBrainz is busy), or artist/album; then the music
+# sync's own search (lossless only, seeder floor and size cap from Music discovery)
 curl -s -X POST -d '{"query":"dune part two"}' http://127.0.0.1:9080/api/library/resolve-album
 curl -s -X POST -d '{"artist":"Hans Zimmer","album":"Dune: Part Two","rg_id":"<rg_id>"}' http://127.0.0.1:9080/api/library/search-album
 curl -s -X POST -d '{"job_id":"<job_id>","hash":"<candidate hash>"}' http://127.0.0.1:9080/api/library/add-album
