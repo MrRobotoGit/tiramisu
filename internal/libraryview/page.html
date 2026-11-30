@@ -1155,8 +1155,7 @@
   // While a release search runs: a lamp, the time it has taken, outlines of the rows to come.
   function relLoading(box, alive, music, since) {
     const t0 = since || Date.now(); // a search already running shows its real time
-    const slot = '<div class="rel slot"><div class="rt"><span class="bar" style="width:70%"></span><span class="ob"></span></div><div class="rm"><span class="ot"></span><span class="ot"></span><span class="spacer"></span><span class="bar" style="width:30%"></span></div></div>';
-    box.innerHTML = `<div class="rels-head"><span class="label ink">Releases</span><span class="mono faint small" id="rel-clock">searching · 0:00</span></div>${releaseGraph(null, 0, null, false, music)}${slot.repeat(3)}`;
+    box.innerHTML = `<div class="rels-head"><span class="label ink">Releases</span><span class="mono faint small" id="rel-clock">searching · 0:00</span></div>${releaseGraph(null, 0, null, false, music)}`;
     const tick = setInterval(() => {
       const c = $('rel-clock');
       if (!alive() || !c) { clearInterval(tick); return; }
