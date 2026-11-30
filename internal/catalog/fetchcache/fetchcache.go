@@ -6,6 +6,7 @@ package fetchcache
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -48,6 +49,59 @@ func Get[T any](ctx context.Context, key string) (T, bool) {
 	return v, ok
 }
 
+// Do returns the fresh value under key, or runs fetch once for every caller asking for key at
+// the same time; waiters get its answer, cacheable or not, and only a cacheable one is stored.
+// shareable reports whether the answer was a cacheable one. Without the cache it runs fetch.
+func Do[T any](ctx context.Context, key string, fetch func() (T, bool, error)) (val T, shareable bool, err error) {
+	if !enabled(ctx) {
+		return fetch()
+	}
+	if v, ok := Get[T](ctx, key); ok {
+		return v, true, nil
+	}
+	mu.Lock()
+	if c, ok := inflight[key]; ok {
+		mu.Unlock()
+		select {
+		case <-c.done:
+		case <-ctx.Done():
+			var zero T
+			return zero, false, ctx.Err()
+		}
+		if v, ok := c.val.(T); ok && c.err == nil {
+			return v, c.cacheable, nil
+		}
+		return fetch() // the shared fetch failed: try on our own
+	}
+	c := &call{done: make(chan struct{}), err: errAborted}
+	inflight[key] = c
+	mu.Unlock()
+	defer func() { // also on a panic, so the key is never left waiting
+		if c.err == nil && c.cacheable {
+			Put(ctx, key, c.val)
+		}
+		mu.Lock()
+		delete(inflight, key)
+		mu.Unlock()
+		close(c.done)
+	}()
+	val, shareable, err = fetch()
+	c.val, c.cacheable, c.err = val, shareable, err
+	return val, shareable, err
+}
+
+type call struct {
+	done      chan struct{}
+	val       any
+	cacheable bool
+	err       error
+}
+
+var (
+	inflight   = map[string]*call{}
+	errAborted = errors.New("shared fetch aborted")
+)
+
 // Put stores val under key when ctx asks for the cache; only complete answers belong here.
 func Put(ctx context.Context, key string, val any) {
 	if !enabled(ctx) {
@@ -56,12 +110,12 @@ func Put(ctx context.Context, key string, val any) {
 	mu.Lock()
 	defer mu.Unlock()
 	now := time.Now()
-	if len(entries) >= maxEntries {
-		for k, e := range entries {
-			if now.Sub(e.at) > ttl {
-				delete(entries, k)
-			}
+	for k, e := range entries { // expired answers go at once, not only when the map is full
+		if now.Sub(e.at) > ttl {
+			delete(entries, k)
 		}
+	}
+	if len(entries) >= maxEntries {
 		for k := range entries { // still full: drop any one
 			if len(entries) < maxEntries {
 				break

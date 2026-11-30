@@ -111,19 +111,16 @@ func (c *Client) fetchStatus(ctx context.Context, imdbID, contentType, title str
 		return []Stream{}, true, nil
 	}
 	key := fmt.Sprint("prowlarr\x00", imdbID, "\x00", contentType, "\x00", title, "\x00", year, "\x00", seasons)
-	results, cached := fetchcache.Get[[]ProwlarrResult](ctx, key)
-	results = slices.Clone(results) // the cached slice is shared
-	partial := false
-	if !cached {
-		var err error
-		results, partial, err = c.fetchFromProwlarrStatus(ctx, imdbID, contentType, title, year, seasons...)
-		if err != nil {
-			return []Stream{}, false, err
-		}
-		if !partial {
-			fetchcache.Put(ctx, key, results)
-		}
+	// Two Library searches of one title (the profile's and the kept-out releases) share one query.
+	results, whole, err := fetchcache.Do(ctx, key, func() ([]ProwlarrResult, bool, error) {
+		r, p, err := c.fetchFromProwlarrStatus(ctx, imdbID, contentType, title, year, seasons...)
+		return r, !p, err
+	})
+	if err != nil {
+		return []Stream{}, false, err
 	}
+	partial := !whole
+	results = slices.Clone(results) // the cached slice is shared
 	streams, unresolved := c.mapStreams(ctx, results, keep, resolve)
 	// A release whose hash never resolved was dropped in silence, and a search that
 	// produced nothing BECAUSE of that is an indexer or proxy failure, not proof the

@@ -70,7 +70,7 @@
 .show .nm { display: flex; align-items: center; gap: 6px; font-weight: 500; }
 .show .su { font-size: 11px; color: var(--ink3); margin-top: 3px; }
 .show .su.miss { color: var(--accent-ink); }
-.strip { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.strip { display: flex; flex-direction: column; gap: 6px; } /* one season per line: mixed rows look uneven */
 .season { display: flex; flex-direction: column; gap: 4px; }
 .season .sn { font-family: var(--mono); font-size: 10px; color: var(--ink3); }
 .eps { display: flex; gap: 2px; flex-wrap: wrap; max-width: 420px; }
@@ -97,6 +97,8 @@
 .drawer .sw-grab, #drawer-scrim { display: none; }
 .drawer .top { display: flex; gap: 16px; align-items: flex-start; }
 .drawer .top .poster { width: 96px; flex: 0 0 96px; }
+/* A tight title line: the cover beside it starts level with the letters, not with the leading. */
+.drawer .top .h2 { line-height: 1.15; }
 .drawer .top .poster.face { aspect-ratio: 1; border-radius: 50%; align-self: center; }
 /* Centred on the name and the bio: a role label above the name is left out. */
 .drawer .top:has(> .tx > .label:first-child) > .poster.face { margin-top: 20px; }
@@ -125,7 +127,12 @@
 .drawer .dback .lk::before { content: '‹'; margin-right: 6px; font-size: 13px; }
 .drawer .who { display: flex; flex-direction: column; gap: 4px; }
 .drawer .who .bio { margin: 4px 0 0; font-size: 11px; line-height: 1.45; color: var(--ink2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
-.drawer .held { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 12px; }
+/* "In your library" in a drawer: one row of every title held, scrolling sideways (drag, swipe, wheel). */
+.drawer .held { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 3 * 12px) / 3.6); gap: 12px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.drawer .held::-webkit-scrollbar { display: none; }
+.drawer .held > * { scroll-snap-align: start; }
+.drawer .held.dragging { scroll-snap-type: none; cursor: grabbing; user-select: none; }
+.drawer .held img { -webkit-user-drag: none; user-select: none; }
 .drawer .held button { display: flex; flex-direction: column; gap: 4px; border: 0; padding: 0; background: none; text-align: left; font: inherit; color: var(--ink); cursor: pointer; min-width: 0; }
 .drawer .held .poster { width: 100%; }
 .drawer .held .nm { font-size: 11px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -163,6 +170,11 @@
 /* The system's .input, large: the same well, hairline and ink focus, only bigger. */
 .input.lg { height: 48px; padding: 0 16px; gap: 12px; color: var(--ink3); cursor: text; }
 .input.lg input { font-size: 15px; color: var(--ink); }
+/* Our clear button, always shown with text in the field (the browser's own appears on hover only). */
+.input.lg input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+.input.lg .clr { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-right: -6px; padding: 0; border: 0; background: none; color: var(--ink3); cursor: pointer; flex: 0 0 auto; }
+.input.lg .clr[hidden] { display: none; }
+.input.lg .clr:hover { color: var(--ink2); }
 .input.lg .kbd { font-family: var(--mono); font-size: 10px; color: var(--ink3); border: 1px solid var(--hair2); border-radius: 3px; padding: 0 4px; }
 .show .nm span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .show .nm { min-width: 0; }
@@ -250,8 +262,8 @@
   .input.lg input { font-size: 14px; }
   .input.lg .kbd { display: none; }
   /* Sort on one wide row under the heading, like .seg.full in the system. */
-  #film-sort { display: flex; flex: 1 0 100%; }
-  #film-sort button { flex: 1; justify-content: center; text-align: center; }
+  #film-sort, #add-kind { display: flex; flex: 1 0 100%; }
+  #film-sort button, #add-kind button { flex: 1; justify-content: center; text-align: center; }
   .lv-head .legend { margin-top: 4px; }
   .lv-head { flex-direction: column; align-items: flex-start; gap: 12px; }
   .lv-head .h1 { display: none; }
@@ -263,6 +275,15 @@
   .issue { grid-template-columns: 1fr; gap: 8px; }
   .issue .acts { justify-content: flex-start; padding-left: 44px; }
   .films { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  /* On a phone the home sections scroll sideways (swipe); the next page loads near the end. */
+  .hscroll { display: grid; grid-auto-flow: column; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .hscroll::-webkit-scrollbar { display: none; }
+  .hscroll > * { scroll-snap-align: start; }
+  #films.hscroll { grid-template-columns: none; grid-auto-columns: calc((100% - 2 * 12px) / 2.5); }
+  #shows.hscroll, #issues.hscroll { grid-template-columns: none; grid-template-rows: repeat(3, auto); grid-auto-columns: 86%; column-gap: 24px; align-items: start; }
+  #albums.hscroll { grid-template-columns: none; grid-template-rows: repeat(4, auto); grid-auto-columns: 86%; column-gap: 24px; }
+  #films-more, #shows-more, #albums-more, #issues-more { display: none !important; }
+  .drawer .held { grid-auto-columns: calc((100% - 2 * 12px) / 2.5); }
   .show { align-items: flex-start; }
   .show .sbody { grid-template-columns: 1fr; gap: 8px; }
   .eps { max-width: none; }
@@ -272,7 +293,7 @@
   /* On a phone the drawer is a sheet from the bottom, like the swarm's details. */
   .drawer { inset: auto 0 0 0; width: auto; max-height: 88dvh; border-left: 0; border-radius: 14px 14px 0 0; transform: translateY(100%); overscroll-behavior: contain; z-index: 61; padding-bottom: env(safe-area-inset-bottom, 0px); }
   .drawer.open { box-shadow: none; }
-  .drawer .sw-grab { display: block; flex: 0 0 4px; margin-top: 10px; }
+  .drawer .sw-grab { display: block; flex: 0 0 4px; margin-top: 10px; position: relative; z-index: 3; } /* above the top fade */
   /* What scrolls under the sheet's rounded top fades out instead of being cut. */
   .drawer::before { content: ''; position: sticky; top: 0; display: block; flex: 0 0 32px; height: 32px; margin-bottom: -32px; background: linear-gradient(var(--panel) 30%, transparent); z-index: 2; pointer-events: none; }
   .drawer .dh { display: none; }
@@ -282,7 +303,6 @@
   .drawer .plot, .drawer .who .bio, .drawer .top .small, .drawer .top .lk { font-size: 13px; line-height: 1.45; }
   .fact .k { font-size: 12px; }
   .fact .v.mono { font-size: 11px; }
-  .drawer .held { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .drawer .held .nm { font-size: 13px; }
   .drawer .held .sub { font-size: 12px; }
   .drawer .crow .cv { width: 48px; height: 48px; flex: 0 0 48px; }
@@ -309,7 +329,7 @@
 
       <div class="lv-top">
         <h1 class="h1">Library</h1>
-        <label class="input lg"><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.2 10.2l4 4" stroke="currentColor" stroke-width="1.5"/></svg><input type="search" id="filter" placeholder="Search the library, or find films, series and albums to add" autocomplete="off" aria-label="Search the library, or find titles to add"><span class="kbd">/</span></label>
+        <label class="input lg"><svg width="15" height="15" viewBox="0 0 15 15" aria-hidden="true"><circle cx="6" cy="6" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.2 10.2l4 4" stroke="currentColor" stroke-width="1.5"/></svg><input type="search" id="filter" placeholder="Search the library, or find films, series and albums to add" autocomplete="off" aria-label="Search the library, or find titles to add"><button type="button" class="clr" id="filter-clear" aria-label="Clear the search" hidden><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="currentColor"/><path d="M5.2 5.2l5.6 5.6M10.8 5.2l-5.6 5.6" stroke="var(--panel)" stroke-width="1.6" stroke-linecap="round"/></svg></button><span class="kbd">/</span></label>
       </div>
       <div class="lv-head">
         <div class="text">
@@ -333,7 +353,7 @@
             <button type="button" data-sort="quality">Quality</button>
           </div>
         </div>
-        <div class="films" id="films"></div>
+        <div class="films hscroll" id="films"></div>
         <button type="button" class="btn sm ghost more" id="films-more" hidden>Show more</button>
       </section>
 
@@ -341,12 +361,12 @@
         <section class="sec">
           <div class="sec-head"><span class="label ink" id="shows-title">Series · recently updated</span><span class="n" id="shows-n"></span><span class="spacer"></span>
             <span class="eplegend hide-sm"><span><i class="ep"></i>on disk</span><span><i class="ep missing"></i>missing</span></span></div>
-          <div id="shows"></div>
+          <div class="hscroll" id="shows"></div>
           <button type="button" class="btn sm ghost more" id="shows-more" hidden>Show more</button>
         </section>
         <section class="sec">
           <div class="sec-head"><span class="label ink" id="albums-title">Music · recently added</span><span class="n" id="albums-n"></span></div>
-          <div id="albums"></div>
+          <div class="hscroll" id="albums"></div>
           <button type="button" class="btn sm ghost more" id="albums-more" hidden>Show more</button>
         </section>
       </div>
@@ -369,7 +389,7 @@
       <p class="att" id="att-line" hidden></p>
       <section class="sec" id="sec-issues" hidden>
         <div class="sec-head"><span class="label ink">Needs attention</span><span class="n" id="issues-n"></span></div>
-        <div id="issues"></div>
+        <div class="hscroll" id="issues"></div>
         <button type="button" class="btn sm ghost more" id="issues-more" hidden></button>
       </section>
     </div>
@@ -463,14 +483,16 @@
     const c = ov.counts;
     $('counts').textContent = `${num(c.films)} films · ${num(c.series)} series, ${num(c.episodes)} episodes · ${num(c.albums)} albums by ${num(c.artists)} artists.`;
     const n = ov.issues_total, partial = (ov.partial || []).length ? ` Not read: ${ov.partial.join(', ')}.` : '';
-    $('att-line').hidden = !n && !partial;
-    $('att-line').textContent = (n ? (n === 1 ? '1 title needs attention.' : `${num(n)} titles need attention.`) : '') + partial;
+    // While searching, the count follows the section: no matching title, no line.
+    const att = state.q ? 0 : n;
+    $('att-line').hidden = !att && !partial;
+    $('att-line').textContent = (att ? (att === 1 ? '1 title needs attention.' : `${num(att)} titles need attention.`) : '') + partial;
 
     const ql = state.q.toLowerCase();
     const pool = ql ? ov.issues.filter(i => (i.title + ' ' + i.sub).toLowerCase().includes(ql)) : ov.issues;
     $('sec-issues').hidden = !pool.length;
     $('issues-n').textContent = num(ql ? pool.length : n);
-    const shown = state.issuesAll ? pool : pool.slice(0, firstN.issues());
+    const shown = state.issuesAll || phone() ? pool : pool.slice(0, firstN.issues());
     $('issues').innerHTML = shown.map(issueRow).join('');
     const rest = pool.length - shown.length;
     $('issues-more').hidden = rest <= 0 && !state.issuesAll;
@@ -478,7 +500,7 @@
 
     for (const k of ['films', 'shows', 'albums']) {
       const l = state.lists[k], total = { films: c.films, shows: c.series, albums: c.albums }[k];
-      const items = l ? l.items : ov[k].slice(0, firstN[k]());
+      const items = l ? l.items : phone() ? ov[k] : ov[k].slice(0, firstN[k]());
       $(k).innerHTML = items.length ? items.map(rows[k]).join('') : `<div class="empty-row">${state.q ? 'Nothing matches.' : 'Nothing here yet.'}</div>`;
       const of = l ? l.total : total;
       const short = phone() && !state.q;
@@ -486,6 +508,9 @@
       $(k + '-title').textContent = state.q ? titles[k]
         : k === 'films' && state.sort !== 'added' ? `Films · ${sortTitles[state.sort]}` : short ? phoneTitles[k] : recentTitles[k];
       $(k + '-more').hidden = items.length >= of;
+      railHasMore[k] = items.length < of;
+      // On a phone a rail that does not fill two screens yet asks for its next page at once.
+      if (phone()) requestAnimationFrame(() => { if (railHasMore[k] && !busy[k] && nearEnd($(k))) more(k); });
       // While filtering, a section with no match steps aside so the matches come first.
       $(k).closest('.sec').hidden = !!(state.q && l && l.total === 0);
     }
@@ -558,6 +583,9 @@
   let timer, addTimer;
   const f = $('filter');
   if (matchMedia('(max-width: 900px)').matches) f.placeholder = 'Search or add films, series, albums';
+  const fc = $('filter-clear');
+  f.addEventListener('input', () => { fc.hidden = !f.value; });
+  fc.addEventListener('click', () => { f.value = ''; f.dispatchEvent(new Event('input')); f.focus(); });
   [f].forEach(inp => inp.addEventListener('input', () => {
     clearTimeout(timer);
     timer = setTimeout(() => { state.q = inp.value.trim(); relist(); }, 200);
@@ -579,6 +607,12 @@
   });
   for (const k of ['films', 'shows', 'albums']) $(k + '-more').addEventListener('click', () => more(k));
   $('issues-more').addEventListener('click', () => { state.issuesAll = !state.issuesAll; render(); });
+  // Phone rails: the next page loads near the end of a section.
+  const railHasMore = { films: false, shows: false, albums: false };
+  const nearEnd = el => el.scrollLeft + el.clientWidth >= el.scrollWidth - el.clientWidth;
+  for (const k of ['films', 'shows', 'albums']) {
+    $(k).addEventListener('scroll', () => { if (phone() && railHasMore[k] && !busy[k] && nearEnd($(k))) more(k); }, { passive: true });
+  }
 
   // ----- drawer -----
   const drawer = $('drawer');
@@ -602,10 +636,33 @@
     drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true');
     $('drawer-scrim').hidden = true;
     unlockPage();
-    opening++; dropSearch();
+    opening++; dropSearch(); dropRelSearches();
     opener?.focus();
   }
   $('drawer-close').addEventListener('click', closeDrawer);
+  // A mouse drags the drawer's cover rows; a drag that moved does not open the title under it.
+  {
+    let el = null, x0 = 0, left0 = 0, moved = false;
+    drawer.addEventListener('pointerdown', e => {
+      const row = e.target.closest('.held');
+      if (!row || e.pointerType !== 'mouse' || e.button !== 0) return;
+      el = row; moved = false; x0 = e.clientX; left0 = row.scrollLeft;
+    });
+    drawer.addEventListener('pointermove', e => {
+      if (!el) return;
+      const dx = e.clientX - x0;
+      if (!moved && Math.abs(dx) > 5) { moved = true; el.classList.add('dragging'); el.setPointerCapture(e.pointerId); }
+      if (moved) el.scrollLeft = left0 - dx;
+    });
+    const up = () => {
+      if (el && moved) { el.classList.remove('dragging'); el.scrollBy({ left: 1, behavior: 'smooth' }); }
+      el = null;
+    };
+    drawer.addEventListener('pointerup', up);
+    drawer.addEventListener('pointercancel', up);
+    drawer.addEventListener('dragstart', e => { if (e.target.closest('.held')) e.preventDefault(); });
+    drawer.addEventListener('click', e => { if (moved && e.target.closest('.held')) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
+  }
   $('drawer-scrim').addEventListener('click', closeDrawer);
   const when = s => s > 0 ? new Date(s * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   const dur = s => s ? `${Math.floor(s / 3600)}h ${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}m` : '';
@@ -1032,8 +1089,8 @@
     searchReleases(t, pick, mine);
   }
   // While a release search runs: a lamp, the time it has taken, outlines of the rows to come.
-  function relLoading(box, alive, music) {
-    const t0 = Date.now();
+  function relLoading(box, alive, music, since) {
+    const t0 = since || Date.now(); // a search already running shows its real time
     box.innerHTML = `<div class="rels-head"><span class="label ink">Releases</span><span class="mono faint small" id="rel-clock">searching · 0:00</span></div>${releaseGraph(null, 0, null, false, music)}`;
     const tick = setInterval(() => {
       const c = $('rel-clock');
@@ -1059,18 +1116,52 @@
     if (ms && c.seeders < ms) out.push(`${c.seeders} seeder${c.seeders === 1 ? '' : 's'} · under ${ms}`);
     return out;
   }
+  // Release searches of the open drawer, by season and override: switching between the profile's
+  // releases and the ones it kept out shows the same search again, until the drawer closes.
+  const relCache = new Map();
+  function relSearch(t, season, mine, override) {
+    if (relCache.mine !== mine) { dropRelSearches(); relCache.mine = mine; } // a new drawer: the last one's searches go
+    const key = `${season || 0}|${override ? 1 : 0}`;
+    if (!relCache.has(key)) {
+      const alive = () => mine === opening;
+      const body = t.kind === 'movie' ? { type: 'movie', imdb: t.imdb, title: t.title, year: t.year } : { type: 'tv', imdb: t.imdb, tmdb_id: t.tmdb_id, seasons: season ? [season] : undefined };
+      if (override) body.overrides = OVERRIDES[t.kind];
+      const started = Date.now();
+      const p = (async () => {
+        if (!t.imdb) throw new Error('TMDB has no IMDb id for this title: the indexers search by it');
+        const { job_id } = await post('/api/library/search', body);
+        p.jobId = job_id;
+        if (!alive()) { cancelJob(job_id); return { job: null }; }
+        const [job, q] = await Promise.all([pollJob(job_id, alive), override ? profile() : {}]);
+        return { job, q };
+      })();
+      // A failed or abandoned search is not kept: asking again runs it again.
+      // Only its own entry: a drawer closed meanwhile must not drop the next drawer's searches.
+      const drop = () => { if (relCache.get(key) === p) relCache.delete(key); };
+      p.then(r => { p.done = true; if (!r.job || r.job.status !== 'done') drop(); }, () => { p.done = true; drop(); });
+      p.started = started;
+      relCache.set(key, p);
+    }
+    return relCache.get(key);
+  }
+  // Closing the drawer cancels its release searches still running, at once.
+  function dropRelSearches() {
+    for (const p of relCache.values()) if (!p.done && p.jobId) cancelJob(p.jobId);
+    relCache.clear();
+    relCache.mine = null;
+  }
   async function searchReleases(t, season, mine, override) {
     const box = () => mine === opening ? $('rels') : null;
     const g = ++add.relGen;
-    dropSearch();
     const alive = () => mine === opening && g === add.relGen;
-    relLoading(box(), alive);
+    const search = relSearch(t, season, mine, override);
+    // Films: the kept-out releases are searched alongside, sharing the indexers' answers, so
+    // showing them waits for nothing new.
+    if (!override && t.kind === 'movie') relSearch(t, season, mine, true).catch(() => {});
+    relLoading(box(), alive, false, search.started);
     let job, q = {};
     try {
-      const body = t.kind === 'movie' ? { type: 'movie', imdb: t.imdb, title: t.title, year: t.year } : { type: 'tv', imdb: t.imdb, tmdb_id: t.tmdb_id, seasons: season ? [season] : undefined };
-      if (override) body.overrides = OVERRIDES[t.kind];
-      if (!t.imdb) throw new Error('TMDB has no IMDb id for this title: the indexers search by it');
-      [job, q] = await Promise.all([runSearch('/api/library/search', body, alive), override ? profile() : {}]);
+      ({ job, q = {} } = await search);
     } catch (e) { if (alive()) box().innerHTML = `<p class="note err-text">${esc(e.message)}</p>`; return; }
     if (!job || !alive()) return;
     if (job.status !== 'done') { box().innerHTML = `<p class="note err-text">The search failed: ${esc(job.error || job.status)}</p>`; return; }
@@ -1092,6 +1183,8 @@
     };
     // Releases the profile kept out: the override stays at hand even when some passed.
     const keptOut = v.complete && (v.raw ? v.raw > list.length : v.had_raw);
+    // A series' kept-out releases are searched once the profile's are known to leave some out.
+    if (!override && keptOut && t.kind !== 'movie') relSearch(t, season, mine, true).catch(() => {});
     const head = all => {
       // "of N" counts every release the indexers returned, other titles' included: what passed, not what was lost.
       const found = v.raw && v.complete ? `${num(list.length)} of ${num(v.raw)} pass your profile` : `${num(list.length)} found${keptOut ? ' · some kept out' : ''}`;
@@ -1292,7 +1385,7 @@
     try { d = await getJSON('/api/library-view/more?' + query); } catch { return; } // a bonus: no error box
     const box = $('more');
     if (mine !== opening || !box || (!d.in_library.length && !d.to_add.length)) return;
-    const held = d.in_library.slice(0, 4).map((h, i) => `<button type="button" data-more-held="${i}"><span class="poster t${i % 4}">${h.kind === 'film' ? posterImg(h.imdb) : showArt(h.key)}</span>
+    const held = d.in_library.map((h, i) => `<button type="button" data-more-held="${i}"><span class="poster t${i % 4}">${h.kind === 'film' ? posterImg(h.imdb) : showArt(h.key)}</span>
         <span class="nm">${esc(h.title)}</span><span class="sub">${esc(h.year || '')}</span></button>`).join('');
     const rows = d.to_add.map((c, i) => crow(c.title, join(c.year, kindTxt[c.kind]), `data-more="${i}"`, tmdbImg(c.poster), true));
     box.innerHTML = `<div class="more-like"><div class="sec-head flat"><span class="label ink">More like this</span><span class="n">TMDB</span></div>

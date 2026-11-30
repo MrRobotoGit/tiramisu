@@ -58,10 +58,7 @@ func (t *Torrent) UnchokeSettle() time.Duration {
 		if key == "" {
 			key = cn.unchokeWaitKey()
 		}
-		d, ok := table[key]
-		if !ok {
-			d = table[""]
-		}
+		d := cn.deadlineIn(table, key)
 		// A peer that unchoked us and choked us again (seed rotation, tit-for-tat while the player
 		// read nothing) gets its usual wait again from that choke.
 		waited := cn.interestWait(now)
@@ -137,6 +134,33 @@ func (cn *PeerConn) unchokeWaitKey() string {
 	return clientFamily(cn.PeerID, v) + "/" + role
 }
 
+// unchokeDetailKey refines the family key with the connection's direction and whether the peer
+// is interested in our pieces: within a family they tell who unchokes late.
+func (cn *PeerConn) unchokeDetailKey() string { return cn.detailOf(cn.unchokeKeyOf()) }
+
+func (cn *PeerConn) detailOf(key string) string {
+	if cn.outgoing {
+		key += "/out"
+	} else {
+		key += "/in"
+	}
+	if cn.peerInterested {
+		return key + "/int"
+	}
+	return key + "/noint"
+}
+
+// deadlineIn looks a connection of family key up in table: its detail key, else key, else "".
+func (cn *PeerConn) deadlineIn(table map[string]time.Duration, key string) time.Duration {
+	if d, ok := table[cn.detailOf(key)]; ok {
+		return d
+	}
+	if d, ok := table[key]; ok {
+		return d
+	}
+	return table[""]
+}
+
 // interestWait is how long we have wanted this peer: only the time we were interested counts,
 // since peers unchoke only those that are.
 func (cn *PeerConn) interestWait(now time.Time) time.Duration {
@@ -156,11 +180,7 @@ func (cn *PeerConn) unchokeOverdue(table map[string]time.Duration, now time.Time
 	if wait <= unchokeMinWait {
 		return false
 	}
-	d, ok := table[cn.unchokeKeyOf()]
-	if !ok {
-		d = table[""]
-	}
-	return wait > d
+	return wait > cn.deadlineIn(table, cn.unchokeKeyOf())
 }
 
 // unchokeCooldownDur keeps a peer closed for an overdue unchoke from being dialled straight back:

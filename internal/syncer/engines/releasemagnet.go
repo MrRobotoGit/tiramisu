@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"tiramisu/internal/catalog/fetchcache"
 	"tiramisu/internal/library"
 	"tiramisu/internal/prowlarr"
 )
@@ -17,7 +18,19 @@ func fetchRelease(ctx context.Context, pr *prowlarr.Client, hash, title, downloa
 	if pr == nil || downloadURL == "" {
 		return hash, library.TorrentSource{}, hash != ""
 	}
-	src, err := pr.FetchTorrent(ctx, downloadURL)
+	// A Library search's other run resolves the same links: the .torrent is fetched once.
+	// Only the hash and trackers are shared, never the .torrent bytes; the fetching caller keeps them.
+	var full library.TorrentSource
+	own := false
+	src, _, err := fetchcache.Do(ctx, "release\x00"+downloadURL, func() (library.TorrentSource, bool, error) {
+		s, err := pr.FetchTorrent(ctx, downloadURL)
+		full, own = s, true
+		s.File = nil
+		return s, err == nil, err
+	})
+	if own {
+		src = full
+	}
 	switch {
 	case err != nil:
 		logf("release file for %s: %v", title, err)
