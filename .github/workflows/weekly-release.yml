@@ -1,0 +1,78 @@
+# ==============================================================================
+# Weekly release
+# Wednesday 00:01 Europe/Rome: when dev has new commits and its CI is green,
+# main is fast-forwarded to dev, the next patch version is tagged and released,
+# and Docker Publish is started on the tag.
+# ==============================================================================
+
+name: Weekly Release
+
+on:
+  # Cron is UTC only: both runs fire, the one that is not midnight in Rome exits.
+  schedule:
+    - cron: "1 22,23 * * 2"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only report what would be released"
+        type: boolean
+        default: true
+
+concurrency:
+  group: weekly-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  release:
+    name: Release dev
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Release
+        run: |
+          set -eu
+          if [ "${{ github.event_name }}" = schedule ] && [ "$(TZ=Europe/Rome date +%H)" != 00 ]; then
+            echo "not midnight in Rome, skipping"; exit 0
+          fi
+          git fetch --tags origin dev main
+          dev=$(git rev-parse origin/dev)
+          main=$(git rev-parse origin/main)
+          if [ "$dev" = "$main" ]; then
+            echo "dev has nothing new"; exit 0
+          fi
+          git merge-base --is-ancestor "$main" "$dev" || {
+            echo "::error::main is not an ancestor of dev: fast-forward impossible"; exit 1; }
+          ci=$(gh run list -R "$GITHUB_REPOSITORY" --workflow CI --commit "$dev" --event push \
+                 --json conclusion --jq '.[0].conclusion // ""')
+          [ "$ci" = success ] || {
+            echo "::error::CI on dev ${dev:0:7} is '${ci:-missing}', not success"; exit 1; }
+
+          last=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -v -e '-' | head -n1)
+          IFS=. read -r major minor patch <<< "${last#v}"
+          next="v$major.$minor.$((patch + 1))"
+          notes=$(git log --no-merges --format='- %s' "$main..$dev")
+          printf 'release %s (after %s) at %s\n%s\n' "$next" "$last" "${dev:0:7}" "$notes"
+          if [ "$DRY_RUN" = true ]; then
+            echo "dry run: nothing pushed"; exit 0
+          fi
+
+          git push origin "$dev:refs/heads/main"
+          gh release create "$next" -R "$GITHUB_REPOSITORY" --target "$dev" --title "$next" --notes "$notes"
+          # A tag pushed with GITHUB_TOKEN starts no workflow; a dispatch does.
+          gh workflow run docker-publish.yml -R "$GITHUB_REPOSITORY" --ref "$next" -f push=true
+          {
+            echo "## Released $next"
+            echo ""
+            echo "$notes"
+          } >> "$GITHUB_STEP_SUMMARY"

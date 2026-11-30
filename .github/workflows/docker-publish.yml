@@ -396,7 +396,7 @@ jobs:
           tags: |
             type=ref,event=branch,enable=${{ needs.plan.outputs.nightly != 'true' }}
             type=ref,event=tag
-            type=raw,value=latest,enable=${{ needs.plan.outputs.nightly != 'true' && github.ref == 'refs/heads/main' }}
+            type=raw,value=latest,enable=${{ needs.plan.outputs.nightly != 'true' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) }}
             type=sha,format=long,enable=${{ needs.plan.outputs.nightly != 'true' }}
             type=raw,value=nightly,enable=${{ needs.plan.outputs.nightly == 'true' }}
             type=raw,value=nightly-${{ needs.plan.outputs.short }},enable=${{ needs.plan.outputs.nightly == 'true' }}
