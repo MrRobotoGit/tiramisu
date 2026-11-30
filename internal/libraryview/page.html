@@ -22,7 +22,7 @@
 .sec-head .n { font-family: var(--mono); font-size: 10px; color: var(--ink3); white-space: nowrap; }
 .sec-head .spacer { flex: 1; }
 .sec-head.flat, .drawer .sec-head { border-bottom: 0; }
-.empty-row { color: var(--ink3); padding: 6px 0; }
+.empty-row { color: var(--ink3); padding: 6px 0; grid-column: 1 / -1; }
 .more { align-self: flex-start; }
 /* needs attention */
 #issues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; align-items: start; }
@@ -31,9 +31,9 @@
 .issue .what { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .issue .tx { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .issue .ic { flex: 0 0 32px; width: 32px; height: 48px; display: flex; align-items: center; }
-.issue .ic > span { display: block; width: 32px; height: 100%; border-radius: 2px; background: var(--well); overflow: hidden; }
+.issue .ic > span { position: relative; display: block; width: 32px; height: 100%; border-radius: 2px; background: var(--well); overflow: hidden; }
 .issue .ic > span.sq { height: 32px; }
-.issue .ic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.issue .ic img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .issue .t { display: flex; align-items: center; gap: 6px; font-weight: 500; }
 .issue .sub { font-family: var(--mono); font-size: 10px; color: var(--ink3); }
 .issue .why { color: var(--ink2); font-size: 11px; }
@@ -52,11 +52,19 @@
 .rel + .fb, .fb + .rel { margin-top: 8px; }
 /* films */
 .films { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 16px; }
+/* Recently added films: one row scrolling sideways (drag, wheel, swipe); Show more adds to it. */
+#films.hscroll { grid-auto-flow: row; grid-template-columns: repeat(24, calc((100% - 7 * 16px) / 7.6)); row-gap: 24px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+#films.hscroll::-webkit-scrollbar { display: none; }
+#films.hscroll > * { scroll-snap-align: start; }
+#films.hscroll.dragging { scroll-snap-type: none; cursor: grabbing; user-select: none; }
+#films.hscroll img { -webkit-user-drag: none; user-select: none; }
 .film { display: flex; flex-direction: column; gap: 6px; min-width: 0; cursor: pointer; text-align: left; border: 0; background: none; padding: 0; color: inherit; font: inherit; }
 .poster { display: block; aspect-ratio: 2 / 3; width: 100%; border-radius: 6px; overflow: hidden; background-color: var(--well); background-size: cover; background-position: center; }
 .poster.t1 { background-color: var(--hair); } .poster.t3 { background-color: var(--hair2); }
 .poster { overflow: hidden; }
-.poster img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Cover boxes keep their size before, during and after the image: it is laid over them. */
+.poster, .show .sp, .drawer .crow .cv, .album .cv, .drawer .album-cover { position: relative; }
+.poster img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .film .ti { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .film .me { font-size: 11px; color: var(--ink3); }
 .film .te { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10px; color: var(--ink2); white-space: nowrap; overflow: hidden; }
@@ -65,7 +73,7 @@
 .two { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 40px; align-items: start; }
 .show { display: flex; gap: 12px; align-items: center; padding: 8px 0; }
 .show .sp { flex: 0 0 32px; width: 32px; height: 48px; border-radius: 2px; background: var(--well); overflow: hidden; }
-.show .sp img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.show .sp img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .show .sbody { flex: 1; min-width: 0; display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 16px; align-items: center; }
 .show .nm { display: flex; align-items: center; gap: 6px; font-weight: 500; }
 .show .su { font-size: 11px; color: var(--ink3); margin-top: 3px; }
@@ -140,7 +148,7 @@
 .drawer .crow { display: flex; align-items: center; gap: 12px; padding: 6px 0; width: 100%; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
 .drawer .crow .cv { width: 32px; height: 32px; flex: 0 0 32px; border-radius: 2px; background: var(--well); overflow: hidden; }
 .drawer .crow .cv.tall { height: 48px; }
-.drawer .crow .cv img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.drawer .crow .cv img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .drawer .crow .go { font-size: 11px; font-weight: 500; color: var(--ink2); white-space: nowrap; }
 .drawer .crow:hover .go { color: var(--ink); }
 .drawer .crow .t { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
@@ -156,7 +164,7 @@
 .show[data-series]:hover .nm span:last-child, .issue[data-series]:hover .t { text-decoration: underline; text-underline-offset: 2px; }
 .issue .open { font-size: 11px; font-weight: 500; color: var(--ink2); white-space: nowrap; }
 .album .cv { overflow: hidden; }
-.album .cv img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.album .cv img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .drawer .seasons { display: flex; flex-direction: column; gap: 14px; }
 .drawer .sea-head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10px; color: var(--ink3); }
 .drawer .sea-head .miss { color: var(--accent-ink); }
@@ -208,7 +216,7 @@
 .rels-head .spacer { flex: 1; }
 .rels-more { margin-top: 12px; }
 .drawer .album-cover { width: 96px; height: 96px; flex: 0 0 96px; border-radius: 2px; background: var(--well); overflow: hidden; }
-.drawer .album-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.drawer .album-cover img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 /* loading: outlines where the results will be, one lamp per source */
 .srcs { display: block; }
 .src { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10px; color: var(--ink3); }
@@ -217,6 +225,12 @@
 .slot { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .slot .pf { aspect-ratio: 2 / 3; border-radius: 6px; }
 .bar { display: block; height: 8px; background: var(--hair); border-radius: 1px; }
+/* Placeholders for what an API is still sending: same size as what replaces them. */
+.sk .bar, .sk .poster, .sk .cv, .sk .sp, .sk .ic > span, .bar.sk { animation: breathe 1.6s ease-in-out infinite; }
+.sk .bar.ln, .bar.ln.sk { height: 11px; margin: 3px 0; }
+.seg.sk button { color: transparent; } /* a season label's height, without its text */
+.drawer .top.sk .tx { flex: 1; }
+.drawer .bar.ln { height: 11px; margin: 4px 0; }
 .bar.s { height: 6px; }
 .sec-group { display: flex; align-items: center; gap: 10px; margin-bottom: -20px; }
 .sec-group .n { font-family: var(--mono); font-size: 10px; color: var(--ink3); }
@@ -247,6 +261,7 @@
 /* Loading outlines breathe: the page is working, not stuck. */
 .slot .pf, .slot .bar, .rel.slot .bar, .rel.slot .ob, .rel.slot .ot { animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .sk .bar, .sk .poster, .sk .cv, .sk .sp, .sk .ic > span, .bar.sk { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .slot .pf, .slot .bar, .rel.slot .bar, .rel.slot .ob, .rel.slot .ot { animation: none; } }
 .rel.slot .rt, .rel.slot .rm { display: flex; gap: 6px; align-items: center; }
 .rel.slot .ob { width: 44px; height: 22px; border: 1px solid var(--hair); border-radius: 3px; flex: 0 0 auto; }
@@ -268,7 +283,7 @@
   .lv-head { flex-direction: column; align-items: flex-start; gap: 12px; }
   .lv-head .h1 { display: none; }
   .lv-head p { font-size: 11px; }
-  .lv-head #counts { color: var(--ink); }
+  .lv-head #counts { color: var(--ink); min-height: 2lh; } /* two lines on a phone, held from the start */
   .sec-head { flex-wrap: wrap; row-gap: 10px; }
   .sec-head .label { white-space: nowrap; }
   #issues { grid-template-columns: 1fr; }
@@ -279,7 +294,7 @@
   .hscroll { display: grid; grid-auto-flow: column; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
   .hscroll::-webkit-scrollbar { display: none; }
   .hscroll > * { scroll-snap-align: start; }
-  #films.hscroll { grid-template-columns: none; grid-auto-columns: calc((100% - 2 * 12px) / 2.5); }
+  #films.hscroll { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: calc((100% - 2 * 12px) / 2.5); }
   #shows.hscroll, #issues.hscroll { grid-template-columns: none; grid-template-rows: repeat(3, auto); grid-auto-columns: 86%; column-gap: 24px; align-items: start; }
   #albums.hscroll { grid-template-columns: none; grid-template-rows: repeat(4, auto); grid-auto-columns: 86%; column-gap: 24px; }
   #films-more, #shows-more, #albums-more, #issues-more { display: none !important; }
@@ -333,7 +348,7 @@
       </div>
       <div class="lv-head">
         <div class="text">
-          <p id="counts">Reading the library…</p>
+          <p id="counts"><span class="bar ln sk" style="display:inline-block;width:min(520px, 90%);vertical-align:middle"></span>&#8203;</p>
         </div>
         <div class="legend" aria-label="Start readiness">
           <span class="rd"><span class="lamp"></span>starts instantly</span>
@@ -353,7 +368,7 @@
             <button type="button" data-sort="quality">Quality</button>
           </div>
         </div>
-        <div class="films hscroll" id="films"></div>
+        <div class="films hscroll" id="films"><div class="film sk"><span class="poster"></span><span class="bar ln" style="width:80%"></span><span class="bar ln" style="width:50%"></span></div><div class="film sk"><span class="poster"></span><span class="bar ln" style="width:80%"></span><span class="bar ln" style="width:50%"></span></div><div class="film sk"><span class="poster"></span><span class="bar ln" style="width:80%"></span><span class="bar ln" style="width:50%"></span></div><div class="film sk"><span class="poster"></span><span class="bar ln" style="width:80%"></span><span class="bar ln" style="width:50%"></span></div><div class="film sk"><span class="poster"></span><span class="bar ln" style="width:80%"></span><span class="bar ln" style="width:50%"></span></div><div class="film sk"><span class="poster"></span><span class="bar ln" style="width:80%"></span><span class="bar ln" style="width:50%"></span></div><div class="film sk"><span class="poster"></span><span class="bar ln" style="width:80%"></span><span class="bar ln" style="width:50%"></span></div><div class="film sk"><span class="poster"></span><span class="bar ln" style="width:80%"></span><span class="bar ln" style="width:50%"></span></div></div>
         <button type="button" class="btn sm ghost more" id="films-more" hidden>Show more</button>
       </section>
 
@@ -361,12 +376,12 @@
         <section class="sec">
           <div class="sec-head"><span class="label ink" id="shows-title">Series · recently updated</span><span class="n" id="shows-n"></span><span class="spacer"></span>
             <span class="eplegend hide-sm"><span><i class="ep"></i>on disk</span><span><i class="ep missing"></i>missing</span></span></div>
-          <div class="hscroll" id="shows"></div>
+          <div class="hscroll" id="shows"><div class="show sk"><span class="sp"></span><div class="sbody"><div><span class="bar ln" style="width:60%"></span><span class="bar ln" style="width:40%"></span></div><span class="bar ln" style="width:70%"></span></div></div><div class="show sk"><span class="sp"></span><div class="sbody"><div><span class="bar ln" style="width:60%"></span><span class="bar ln" style="width:40%"></span></div><span class="bar ln" style="width:70%"></span></div></div><div class="show sk"><span class="sp"></span><div class="sbody"><div><span class="bar ln" style="width:60%"></span><span class="bar ln" style="width:40%"></span></div><span class="bar ln" style="width:70%"></span></div></div></div>
           <button type="button" class="btn sm ghost more" id="shows-more" hidden>Show more</button>
         </section>
         <section class="sec">
           <div class="sec-head"><span class="label ink" id="albums-title">Music · recently added</span><span class="n" id="albums-n"></span></div>
-          <div class="hscroll" id="albums"></div>
+          <div class="hscroll" id="albums"><div class="album sk"><span class="cv"></span><div class="na"><span class="bar ln" style="width:60%"></span><span class="bar ln" style="width:35%"></span></div><span></span><span></span></div><div class="album sk"><span class="cv"></span><div class="na"><span class="bar ln" style="width:60%"></span><span class="bar ln" style="width:35%"></span></div><span></span><span></span></div><div class="album sk"><span class="cv"></span><div class="na"><span class="bar ln" style="width:60%"></span><span class="bar ln" style="width:35%"></span></div><span></span><span></span></div><div class="album sk"><span class="cv"></span><div class="na"><span class="bar ln" style="width:60%"></span><span class="bar ln" style="width:35%"></span></div><span></span><span></span></div></div>
           <button type="button" class="btn sm ghost more" id="albums-more" hidden>Show more</button>
         </section>
       </div>
@@ -386,10 +401,10 @@
         <p class="note small faint" id="add-note">Titles already in the library are not repeated here. Choosing one searches the indexers the way the sync does: films and series with your Release Selection profile, albums with the music sync's rules (lossless only, seeder floor, size cap).</p>
       </section>
 
-      <p class="att" id="att-line" hidden></p>
-      <section class="sec" id="sec-issues" hidden>
+      <p class="att" id="att-line"><span class="bar ln sk" style="display:inline-block;width:180px;vertical-align:middle"></span>&#8203;</p>
+      <section class="sec" id="sec-issues">
         <div class="sec-head"><span class="label ink">Needs attention</span><span class="n" id="issues-n"></span></div>
-        <div class="hscroll" id="issues"></div>
+        <div class="hscroll" id="issues"><div class="issue sk"><div class="what"><span class="ic"><span></span></span><span class="tx" style="flex:1"><span class="bar ln" style="width:55%"></span><span class="bar ln" style="width:80%"></span></span></div></div><div class="issue sk"><div class="what"><span class="ic"><span></span></span><span class="tx" style="flex:1"><span class="bar ln" style="width:55%"></span><span class="bar ln" style="width:80%"></span></span></div></div><div class="issue sk"><div class="what"><span class="ic"><span></span></span><span class="tx" style="flex:1"><span class="bar ln" style="width:55%"></span><span class="bar ln" style="width:80%"></span></span></div></div></div>
         <button type="button" class="btn sm ghost more" id="issues-more" hidden></button>
       </section>
     </div>
@@ -498,9 +513,12 @@
     $('issues-more').hidden = rest <= 0 && !state.issuesAll;
     $('issues-more').textContent = state.issuesAll ? 'Show fewer' : `Show ${num(rest)} more`;
 
+    // Desktop: only Films · recently added scrolls sideways; phones scroll every section.
+    $('films').classList.toggle('hscroll', phone() || (!state.q && state.sort === 'added'));
     for (const k of ['films', 'shows', 'albums']) {
       const l = state.lists[k], total = { films: c.films, shows: c.series, albums: c.albums }[k];
-      const items = l ? l.items : phone() ? ov[k] : ov[k].slice(0, firstN[k]());
+      const items = l ? l.items : phone() || k === 'films' ? ov[k] : ov[k].slice(0, firstN[k]());
+      // Desktop recently added: one sideways carousel, Show more adds a row of 24 that scrolls with the others.
       $(k).innerHTML = items.length ? items.map(rows[k]).join('') : `<div class="empty-row">${state.q ? 'Nothing matches.' : 'Nothing here yet.'}</div>`;
       const of = l ? l.total : total;
       const short = phone() && !state.q;
@@ -532,7 +550,9 @@
       const cur = append ? state.lists[k] : null;
       const step = k === 'films' ? (phone() ? 12 : 24) : 20;
       const url = (offset, limit) => `/api/library-view/list?kind=${k}&sort=${k === 'films' ? state.sort : ''}&q=${encodeURIComponent(state.q)}&offset=${offset}&limit=${limit}`;
-      let p = await getJSON(url(cur ? cur.items.length : 0, step));
+      // The first page after the overview starts past what the overview already shows.
+      const shown = !cur && k === 'films' && !state.q && state.sort === 'added' ? (state.ov?.films.length || 0) : 0;
+      let p = await getJSON(url(cur ? cur.items.length : 0, cur ? step : shown + step));
       if (g !== gen[k]) return;
       let items = cur ? cur.items.concat(p.items) : p.items;
       if (cur && p.built_ns !== cur.built) {
@@ -577,6 +597,11 @@
   }
   function showError(e) {
     $('counts').innerHTML = `<span class="err-text">The library cannot be read: ${esc(e.message)}</span>`;
+    if (!state.ov) { // nothing was ever read: no placeholder may stay as if still loading
+      for (const k of ['films', 'shows', 'albums', 'issues']) $(k).innerHTML = '';
+      $('att-line').hidden = true;
+      $('sec-issues').hidden = true;
+    }
   }
 
   // ----- filter, sort, more -----
@@ -606,7 +631,33 @@
     relist();
   });
   for (const k of ['films', 'shows', 'albums']) $(k + '-more').addEventListener('click', () => more(k));
+
   $('issues-more').addEventListener('click', () => { state.issuesAll = !state.issuesAll; render(); });
+  // A mouse drags the films carousel; a drag that moved does not open the film under it.
+  {
+    let el = null, x0 = 0, left0 = 0, moved = false;
+    const rowAt = t => t.closest ? t.closest('#films.hscroll') : null;
+    document.addEventListener('pointerdown', e => {
+      const row = rowAt(e.target);
+      if (!row || e.pointerType !== 'mouse' || e.button !== 0) return;
+      el = row; moved = false; x0 = e.clientX; left0 = row.scrollLeft;
+    });
+    document.addEventListener('pointermove', e => {
+      if (!el) return;
+      const dx = e.clientX - x0;
+      if (!moved && Math.abs(dx) > 5) { moved = true; el.classList.add('dragging'); el.setPointerCapture(e.pointerId); }
+      if (moved) el.scrollLeft = left0 - dx;
+    });
+    const up = () => {
+      if (el && moved) { el.classList.remove('dragging'); el.scrollBy({ left: 1, behavior: 'smooth' }); }
+      el = null;
+      setTimeout(() => { moved = false; }, 0); // after the click it would cancel, never later
+    };
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+    document.addEventListener('dragstart', e => { if (rowAt(e.target)) e.preventDefault(); });
+    document.addEventListener('click', e => { if (moved && rowAt(e.target)) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
+  }
   // Phone rails: the next page loads near the end of a section.
   const railHasMore = { films: false, shows: false, albums: false };
   const nearEnd = el => el.scrollLeft + el.clientWidth >= el.scrollWidth - el.clientWidth;
@@ -660,7 +711,7 @@
     };
     drawer.addEventListener('pointerup', up);
     drawer.addEventListener('pointercancel', up);
-    drawer.addEventListener('dragstart', e => { if (e.target.closest('.held')) e.preventDefault(); });
+    drawer.addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('.held')) e.preventDefault(); });
     drawer.addEventListener('click', e => { if (moved && e.target.closest('.held')) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
   }
   $('drawer-scrim').addEventListener('click', closeDrawer);
@@ -693,9 +744,9 @@
         ${fact('Added', when(Math.floor(d.added_ns / 1e9)))}
       </div>
       <div class="acts" id="drawer-acts"></div>
-      <div id="more"></div>`;
+      <div id="more"><div class="more-like sk"><div class="sec-head flat"><span class="label ink">More like this</span><span class="n">TMDB</span></div><div class="held"><button type="button" tabindex="-1"><span class="poster"></span><span class="bar ln" style="width:80%"></span></button><button type="button" tabindex="-1"><span class="poster"></span><span class="bar ln" style="width:80%"></span></button><button type="button" tabindex="-1"><span class="poster"></span><span class="bar ln" style="width:80%"></span></button><button type="button" tabindex="-1"><span class="poster"></span><span class="bar ln" style="width:80%"></span></button></div></div></div>`;
     drawerActions(d, $('drawer-acts'));
-    if (d.imdb) loadMore('imdb=' + encodeURIComponent(d.imdb), mine);
+    if (d.imdb) loadMore('imdb=' + encodeURIComponent(d.imdb), mine); else $('more').innerHTML = '';
   }
   document.addEventListener('click', e => {
     const card = e.target.closest('.film[data-path]');
@@ -709,6 +760,13 @@
   });
   // Following a name keeps where it was followed from: ‹ goes back. Opening from the page starts over.
   let navStack = [], here = null, navKeep = false;
+  // The shape of a drawer while its data is on its way: cover (square for albums, round for
+  // people), title, lines of text and a few facts.
+  function drawerSkeleton(kind) {
+    const cover = kind === 'Album' ? '<span class="album-cover"></span>' : `<span class="poster t3${kind === 'Person' || kind === 'Artist' ? ' face' : ''}"></span>`;
+    const facts = [1, 2, 3, 4].map(() => '<div class="fact"><span class="bar ln" style="width:60%"></span><span class="bar ln" style="width:80%"></span></div>').join('');
+    return `<div class="top sk">${cover}<div class="tx"><span class="bar ln" style="width:70%;height:20px"></span><span class="bar ln" style="width:45%"></span><span class="bar ln"></span><span class="bar ln"></span><span class="bar ln" style="width:85%"></span></div></div><div class="facts sk">${facts}</div>`;
+  }
   function openDrawer(kind, from) {
     dropSearch();
     if (!navKeep) { navStack = []; opener = from || null; }
@@ -720,7 +778,7 @@
     drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false');
     $('drawer-scrim').hidden = false;
     lockPage();
-    $('drawer-body').innerHTML = '<p class="note">Reading…</p>';
+    $('drawer-body').innerHTML = drawerSkeleton(kind);
     $('drawer-close').focus({ focusVisible: false });
     return ++opening;
   }
@@ -771,7 +829,7 @@
       <p class="note">Find missing episodes searches this series now, only the seasons with holes. Replace release blacklists the releases on disk and searches every season again; an episode is swapped only when a new release is found. The TV sync runs both, never alongside itself.</p>
       <div class="acts2"><div class="row">${d.open_url ? `<a class="btn sm primary" href="${esc(d.open_url)}" target="_blank" rel="noopener"><span class="ico">↗</span>Open in ${esc(d.open_in)}</a>` : ''}<span class="spacer"></span>
           <button type="button" class="btn sm danger" data-series-act="remove" data-key="${esc(d.key)}" data-title="${esc(d.name)}">Remove</button></div></div>
-      <div id="more"></div>`;
+      <div id="more"><div class="more-like sk"><div class="sec-head flat"><span class="label ink">More like this</span><span class="n">TMDB</span></div><div class="held"><button type="button" tabindex="-1"><span class="poster"></span><span class="bar ln" style="width:80%"></span></button><button type="button" tabindex="-1"><span class="poster"></span><span class="bar ln" style="width:80%"></span></button><button type="button" tabindex="-1"><span class="poster"></span><span class="bar ln" style="width:80%"></span></button><button type="button" tabindex="-1"><span class="poster"></span><span class="bar ln" style="width:80%"></span></button></div></div></div>`;
     loadMore('show=' + encodeURIComponent(key), mine);
   }
 
@@ -1055,29 +1113,35 @@
   async function openAdd(t, from) {
     const mine = openDrawer('Add', from);
     here = { label: t.title, open: () => openAdd(t) };
-    const seasonsBox = t.kind === 'tv' ? '<div class="seg sm full" id="add-seasons" role="group" aria-label="Season"><span class="small faint">Reading seasons…</span></div>' : '';
+    const seasonsBox = t.kind === 'tv' ? `<div class="seg sm full sk" id="add-seasons" role="group" aria-label="Season">${'<button type="button" disabled><span class="bar" style="display:inline-block;width:24px;vertical-align:middle"></span>&#8203;S</button>'.repeat(4)}</div>` : '';
     $('drawer-body').innerHTML = `
       <div class="top"><span class="poster t3">${tmdbImg(t.poster)}</span><div class="tx">
         <h2 class="h2">${esc(t.title)}</h2>
-        <span class="small faint" id="add-sub">${esc(join(t.year, t.kind === 'movie' ? 'film' : 'series'))}</span>
-        ${t.overview ? `<p class="plot">${esc(t.overview)}</p>` : ''}<span class="small faint" id="add-cast" hidden></span></div></div>
+        <span class="small faint" id="add-sub">${esc(join(t.year, t.kind === 'movie' ? 'film' : 'series'))}${t.tmdb_id ? ' · <span class="bar sk" style="display:inline-block;width:90px;vertical-align:middle"></span>' : ''}</span>
+        ${t.overview ? `<p class="plot">${esc(t.overview)}</p>` : ''}${t.tmdb_id ? '<span class="small faint" id="add-cast"><span class="bar ln sk" style="width:75%"></span></span>' : '<span class="small faint" id="add-cast" hidden></span>'}</div></div>
       ${seasonsBox}
       <div class="rels" id="rels"></div>
       <p class="note">Searched with your Release Selection profile (Prowlarr + Torrentio, same gates and score as the sync). Slow indexers can take a few minutes. Add writes the stub and asks the media server to rescan.</p>`;
     if (t.tmdb_id) getJSON(`/api/library-view/tmdb-credits?kind=${t.kind === 'movie' ? 'movie' : 'tv'}&id=${encodeURIComponent(t.tmdb_id)}`).then(c => {
       if (mine !== opening) return;
-      if (c.people && c.people.length) $('add-sub').innerHTML = [esc(join(t.year, t.kind === 'movie' ? 'film' : 'series')), credits(c.people)].join(' · ');
+      $('add-sub').innerHTML = [esc(join(t.year, t.kind === 'movie' ? 'film' : 'series')), ...(c.people && c.people.length ? [credits(c.people)] : [])].join(' · ');
       if (c.cast && c.cast.length) {
         $('add-cast').innerHTML = 'With ' + c.cast.map(p => `<button type="button" class="lk" data-person="${Number(p.id)}">${esc(p.name)}</button>`).join(', ');
         $('add-cast').hidden = false;
-      }
-    }).catch(() => { });
+      } else $('add-cast').hidden = true;
+    }).catch(() => {
+      if (mine !== opening) return;
+      $('add-cast').hidden = true;
+      $('add-sub').textContent = join(t.year, t.kind === 'movie' ? 'film' : 'series');
+    });
     if (t.kind === 'movie') { searchReleases(t, null, mine); return; }
     let seasons = [];
     try { seasons = (await getJSON('/api/library-view/tmdb-show?id=' + t.tmdb_id)).seasons || []; } catch (_) { }
     if (mine !== opening) return;
     const pick = seasons.length ? seasons[seasons.length - 1] : null;
     const box = $('add-seasons');
+    box.classList.remove('sk');
+    box.hidden = !seasons.length;
     box.innerHTML = seasons.map(n => `<button type="button" data-season="${n}"${n === pick ? ' class="active"' : ''}>S${String(n).padStart(2, '0')}</button>`).join('');
     box.scrollLeft = box.scrollWidth; // the latest season, picked by default, is the last one
     box.onclick = e => {
@@ -1091,7 +1155,8 @@
   // While a release search runs: a lamp, the time it has taken, outlines of the rows to come.
   function relLoading(box, alive, music, since) {
     const t0 = since || Date.now(); // a search already running shows its real time
-    box.innerHTML = `<div class="rels-head"><span class="label ink">Releases</span><span class="mono faint small" id="rel-clock">searching · 0:00</span></div>${releaseGraph(null, 0, null, false, music)}`;
+    const slot = '<div class="rel slot"><div class="rt"><span class="bar" style="width:70%"></span><span class="ob"></span></div><div class="rm"><span class="ot"></span><span class="ot"></span><span class="spacer"></span><span class="bar" style="width:30%"></span></div></div>';
+    box.innerHTML = `<div class="rels-head"><span class="label ink">Releases</span><span class="mono faint small" id="rel-clock">searching · 0:00</span></div>${releaseGraph(null, 0, null, false, music)}${slot.repeat(3)}`;
     const tick = setInterval(() => {
       const c = $('rel-clock');
       if (!alive() || !c) { clearInterval(tick); return; }
@@ -1382,20 +1447,22 @@
   // "More like this" at the foot of a film's or series' drawer, loaded after the rest.
   async function loadMore(query, mine) {
     let d;
-    try { d = await getJSON('/api/library-view/more?' + query); } catch { return; } // a bonus: no error box
-    const box = $('more');
-    if (mine !== opening || !box || (!d.in_library.length && !d.to_add.length)) return;
+    const box = () => mine === opening ? $('more') : null;
+    try { d = await getJSON('/api/library-view/more?' + query); } catch { if (box()) box().innerHTML = ''; return; } // a bonus: no error box
+    if (!box()) return;
+    if (!d.in_library.length && !d.to_add.length) { box().innerHTML = ''; return; }
     const held = d.in_library.map((h, i) => `<button type="button" data-more-held="${i}"><span class="poster t${i % 4}">${h.kind === 'film' ? posterImg(h.imdb) : showArt(h.key)}</span>
         <span class="nm">${esc(h.title)}</span><span class="sub">${esc(h.year || '')}</span></button>`).join('');
     const rows = d.to_add.map((c, i) => crow(c.title, join(c.year, kindTxt[c.kind]), `data-more="${i}"`, tmdbImg(c.poster), true));
-    box.innerHTML = `<div class="more-like"><div class="sec-head flat"><span class="label ink">More like this</span><span class="n">TMDB</span></div>
+    const el = box();
+    el.innerHTML = `<div class="more-like"><div class="sec-head flat"><span class="label ink">More like this</span><span class="n">TMDB</span></div>
       ${held ? `<span class="label">In your library</span><div class="held">${held}</div>` : ''}
       ${rows.length ? `<span class="label">Not in your library</span>${moreRows(rows, 4, 'more-rest')}` : ''}</div>`;
-    box.querySelectorAll('[data-more-held]').forEach(b => b.onclick = () => {
+    el.querySelectorAll('[data-more-held]').forEach(b => b.onclick = () => {
       const h = d.in_library[Number(b.dataset.moreHeld)];
       follow(() => h.kind === 'film' ? openFilm(h.path) : openSeries(h.key));
     });
-    box.querySelectorAll('[data-more]').forEach(b => b.onclick = () => addCredit(b, d.to_add[Number(b.dataset.more)]));
+    el.querySelectorAll('[data-more]').forEach(b => b.onclick = () => addCredit(b, d.to_add[Number(b.dataset.more)]));
   }
   // A credit carries TMDB's id, not the IMDb id the search needs: resolve-title finds it.
   async function addCredit(btn, c) {
@@ -1415,17 +1482,18 @@
     here = { label: name, open: () => openArtist(name) };
     const q = encodeURIComponent(name);
     $('drawer-body').innerHTML = `<div class="top"><span class="poster t3 face"><img src="/api/library-view/artist-image?name=${q}" alt="" onerror="this.parentNode.remove()"></span><div class="tx">
-        <h2 class="h2">${esc(name)}</h2><p class="plot" id="ar-bio" hidden></p><span class="small faint" id="ar-wiki" hidden></span></div></div>
-      <div id="ar-lib"><p class="note">Reading…</p></div>
-      <div id="ar-disc"><div class="sec-head"><span class="label ink">Discography</span></div><p class="note">Asking MusicBrainz (Deezer if it is busy)…</p></div>
+        <h2 class="h2">${esc(name)}</h2><p class="plot" id="ar-bio"><span class="bar ln sk"></span><span class="bar ln sk"></span><span class="bar ln sk" style="width:70%"></span></p><span class="small faint" id="ar-wiki" hidden></span></div></div>
+      <div id="ar-lib"><div class="sec-head"><span class="label ink">In your library</span></div>${'<div class="album sk"><span class="cv"></span><div class="na"><span class="bar ln" style="width:60%"></span><span class="bar ln" style="width:35%"></span></div><span></span><span></span></div>'.repeat(2)}</div>
+      <div id="ar-disc"><div class="sec-head"><span class="label ink">Discography</span></div>${'<div class="crow sk"><span class="cv"></span><span class="t"><span class="bar ln" style="width:60%"></span><span class="bar ln" style="width:30%"></span></span></div>'.repeat(4)}</div>
       <div id="ar-rel"></div>
       <p class="note">Discography from MusicBrainz (the album types Music discovery follows), or from Deezer while MusicBrainz is busy, newest first; an album opens its card in the Add drawer. Related artists come from Deezer, the similarity the music discovery uses, kept to those you have. The picture comes from Deezer, the bio from Wikipedia.</p>`;
     const alive = () => mine === opening;
     getJSON('/api/library-view/artist-bio?name=' + q).then(b => {
-      if (!alive() || !b.text) return;
+      if (!alive()) return;
+      if (!b.text) { $('ar-bio').hidden = true; return; }
       const bio = $('ar-bio'); bio.textContent = b.text; bio.hidden = false;
       if (b.url) { const w = $('ar-wiki'); w.innerHTML = `From <a class="lk" href="${esc(b.url)}" target="_blank" rel="noopener">Wikipedia</a>`; w.hidden = false; }
-    }).catch(() => {}); // a bonus: no error box
+    }).catch(() => { if (alive()) $('ar-bio').hidden = true; }); // a bonus: no error box
     getJSON('/api/library-view/artist?name=' + encodeURIComponent(name)).then(d => {
       if (!alive()) return;
       $('ar-lib').innerHTML = `<div class="sec-head"><span class="label ink">In your library</span><span class="n">${num(d.in_library.length)}</span></div>`
