@@ -97,8 +97,9 @@
 .album .fm { color: var(--ink2); }
 .album .bad { color: var(--accent-ink); }
 /* drawer */
-.drawer { position: fixed; inset: 0 0 0 auto; width: 480px; max-width: 100vw; z-index: 50; background: var(--panel); border-left: 1px solid var(--hair); display: flex; flex-direction: column; transform: translateX(100%); transition: transform .2s; overflow-y: auto; visibility: hidden; }
-.drawer.open { transform: none; visibility: visible; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .25); }
+.drawer { position: fixed; inset: 0 0 0 auto; width: 480px; max-width: 100vw; z-index: 50; background: var(--panel); border-left: 1px solid var(--hair); display: flex; flex-direction: column; transform: translateX(100%); overflow-y: auto; visibility: hidden; box-shadow: 0 0 0 100vmax transparent;
+  transition: transform .16s cubic-bezier(.4, 0, 1, 1), box-shadow .16s ease-in, visibility 0s .16s; }
+.drawer.open { transform: none; visibility: visible; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .25); transition: transform .2s cubic-bezier(0, 0, .2, 1), box-shadow .2s ease-out, visibility 0s; }
 .drawer .dh { display: flex; align-items: center; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--hair); min-height: 52px; }
 .drawer .dh .spacer { flex: 1; }
 .drawer .db { padding: 24px; display: flex; flex-direction: column; gap: 28px; }
@@ -306,14 +307,16 @@
   .album .fm { display: none; }
   .drawer .dh, .drawer .db, .drawer .dback { padding-left: 16px; padding-right: 16px; }
   /* On a phone the drawer is a sheet from the bottom, like the swarm's details. */
-  .drawer { inset: auto 0 0 0; width: auto; max-height: 88dvh; border-left: 0; border-radius: 14px 14px 0 0; transform: translateY(100%); overscroll-behavior: contain; z-index: 61; padding-bottom: env(safe-area-inset-bottom, 0px); }
-  .drawer.open { box-shadow: none; }
+  /* Fixed height: the sheet does not grow when the data replace the skeleton. */
+  .drawer { inset: auto 0 0 0; width: auto; height: 88dvh; max-height: 88dvh; border-left: 0; border-radius: 14px 14px 0 0; transform: translateY(100%); overscroll-behavior: contain; z-index: 61; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .drawer, .drawer.open { box-shadow: none; }
   .drawer .sw-grab { display: block; flex: 0 0 4px; margin-top: 10px; position: relative; z-index: 3; } /* above the top fade */
   /* What scrolls under the sheet's rounded top fades out instead of being cut. */
   .drawer::before { content: ''; position: sticky; top: 0; display: block; flex: 0 0 32px; height: 32px; margin-bottom: -32px; background: linear-gradient(var(--panel) 30%, transparent); z-index: 2; pointer-events: none; }
   .drawer .dh { display: none; }
   .drawer .db { padding-top: 16px; }
-  #drawer-scrim:not([hidden]) { display: block; }
+  #drawer-scrim { display: block; opacity: 0; visibility: hidden; transition: opacity .16s ease-in, visibility 0s .16s; }
+  #drawer-scrim.on { opacity: 1; visibility: visible; transition: opacity .2s ease-out, visibility 0s; }
   /* A phone reads the drawer's small text at 12-13px and its thumbnails larger. */
   .drawer .plot, .drawer .who .bio, .drawer .top .small, .drawer .top .lk { font-size: 13px; line-height: 1.45; }
   .fact .k { font-size: 12px; }
@@ -326,6 +329,14 @@
   .album { grid-template-columns: 44px minmax(0, 1fr) auto; }
   .album .cv { width: 44px; height: 44px; }
   .show .sp { flex: 0 0 44px; width: 44px; height: 66px; }
+}
+/* Reduced motion: the drawer fades instead of sliding. */
+@media (prefers-reduced-motion: reduce) {
+  .drawer, .drawer.open { transform: none; }
+  .drawer { opacity: 0; transition: opacity .1s, box-shadow .1s, visibility 0s .1s; }
+  .drawer.open { opacity: 1; transition: opacity .1s, box-shadow .1s, visibility 0s; }
+  #drawer-scrim { transition: opacity .1s, visibility 0s .1s; }
+  #drawer-scrim.on { transition: opacity .1s, visibility 0s; }
 }
 </style>
 </head>
@@ -411,7 +422,7 @@
   </div>
 </div>
 
-<div class="sw-scrim" id="drawer-scrim" hidden></div>
+<div class="sw-scrim" id="drawer-scrim"></div>
 <aside class="drawer" id="drawer" aria-label="Film" aria-hidden="true">
   <div class="sw-grab" aria-hidden="true"></div>
   <div class="dh"><span class="label" id="drawer-kind">Film</span><span class="spacer"></span><button type="button" class="key" id="drawer-close" aria-label="Close">✕</button></div>
@@ -686,7 +697,7 @@
   function closeDrawer() {
     if (!drawer.classList.contains('open')) return;
     drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true');
-    $('drawer-scrim').hidden = true;
+    $('drawer-scrim').classList.remove('on');
     unlockPage();
     opening++; dropSearch(); dropRelSearches();
     opener?.focus();
@@ -777,9 +788,10 @@
     $('drawer-back').innerHTML = prev ? `<button type="button" class="lk" id="nav-back">${esc(prev.label)}</button>` : '';
     $('drawer-kind').textContent = kind;
     drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false');
-    $('drawer-scrim').hidden = false;
+    $('drawer-scrim').classList.add('on');
     lockPage();
     $('drawer-body').innerHTML = drawerSkeleton(kind);
+    drawer.scrollTop = 0; // a title opened from inside the drawer starts at its top
     $('drawer-close').focus({ focusVisible: false });
     return ++opening;
   }
