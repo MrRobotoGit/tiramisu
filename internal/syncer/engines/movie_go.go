@@ -1113,18 +1113,29 @@ func (e *MovieGoEngine) resolveIMDB(ctx context.Context, tmdbID int, title strin
 }
 
 func (e *MovieGoEngine) isBlacklisted(title string) bool {
+	return e.blacklist.blocksMovieTitle(title)
+}
+
+// blocksMovieTitle matches a movie title against the squeezed blacklisted titles.
+func (b BlacklistData) blocksMovieTitle(title string) bool {
 	t := strings.ToLower(title)
 	t = reMYear.ReplaceAllString(t, "")
 	t = reMQuality.ReplaceAllString(t, "")
 	normalized := reMNonWord.ReplaceAllString(t, "")
 
-	for _, bt := range e.blacklist.Titles {
+	for _, bt := range b.Titles {
 		if bt == normalized {
 			return true
 		}
 	}
 
 	return false
+}
+
+// blocksHash says whether a release's info hash is blacklisted.
+func (b BlacklistData) blocksHash(hash string) bool {
+	_, ok := b.Hashes[strings.ToLower(strings.TrimSpace(hash))]
+	return ok
 }
 
 func (e *MovieGoEngine) rehydrateMissingTorrents(ctx context.Context) {

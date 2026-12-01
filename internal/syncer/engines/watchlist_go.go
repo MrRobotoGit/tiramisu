@@ -44,6 +44,8 @@ type WatchlistGoEngine struct {
 	db         *metadb.DB
 	audioReg   library.AudioRegistry
 	release    ReleaseFunc
+	// blacklistStore is nil without a DB: a nil *metadb.DB must not become a non-nil interface.
+	blacklistStore BlacklistStore
 
 	weights       config.MovieWeights
 	preferredLang *regexp.Regexp
@@ -82,7 +84,7 @@ func NewWatchlistGoEngine(cfg WatchlistConfig) *WatchlistGoEngine {
 	logFile, _ := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	logger := log.New(io.MultiWriter(os.Stdout, logFile), "[WatchlistSync] ", log.LstdFlags)
 
-	return &WatchlistGoEngine{
+	e := &WatchlistGoEngine{
 		gostorm:    NewGoStormClient(cfg.Torrents, cfg.GoStormURL),
 		tmdb:       tmdb.NewClient(cfg.TMDBAPIKey),
 		torrentio:  torrentio.NewClient(cfg.TorrentioURL, "sort=qualitysize|qualityfilter=480p,720p,scr,cam"),
@@ -102,6 +104,10 @@ func NewWatchlistGoEngine(cfg WatchlistConfig) *WatchlistGoEngine {
 		weights:       cfg.Weights,
 		preferredLang: CompileLanguageRegex(cfg.Language.PreferredTerms, cfg.Language.PreferredFlags),
 	}
+	if cfg.DB != nil {
+		e.blacklistStore = cfg.DB
+	}
+	return e
 }
 
 func (e *WatchlistGoEngine) Name() string { return "watchlist" }
@@ -116,6 +122,13 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 	e.logger.Printf("[WatchlistSync] Watchlist items: %d", len(items))
 	if len(items) == 0 {
 		return nil
+	}
+
+	// Read every run: a release removed from the library is blacklisted, and the watchlist
+	// must not put it back.
+	blacklist, ok := readBlacklist(e.blacklistStore, e.logger)
+	if !ok {
+		return fmt.Errorf("cannot read the blacklist: no release added")
 	}
 
 	imdbSet, titleIndex := e.buildExistingIndex(ctx)
@@ -145,6 +158,11 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 		if e.isAlreadyPresent(item, imdbSet, titleIndex) {
 			continue
 		}
+		if blacklist.blocksMovieTitle(item.Title) {
+			e.logger.Printf("[WatchlistSync] %s: title blacklisted, skipped", item.Title)
+			skipped++
+			continue
+		}
 
 		year, _ := strconv.Atoi(item.Year)
 		streams, err := e.getStreams(ctx, item.IMDBID, item.Title, year)
@@ -153,7 +171,7 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 			continue
 		}
 
-		candidates := e.pickBestStream(streams)
+		candidates := e.pickBestStream(withoutBlacklisted(streams, blacklist))
 		if len(candidates) == 0 {
 			skipped++
 			continue
@@ -167,6 +185,10 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 				continue
 			}
 			tried[infoHash] = true
+			// The hash may only be known once the release file is fetched.
+			if blacklist.blocksHash(infoHash) {
+				continue
+			}
 
 			magnet := releaseMagnetFrom(ctx, e.gostorm, infoHash, item.Title, src, e.logger.Printf)
 			hash, err := e.gostorm.AddTorrent(ctx, magnet, item.Title)
@@ -233,6 +255,18 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// withoutBlacklisted drops the streams whose info hash is blacklisted.
+func withoutBlacklisted(streams []prowlarr.Stream, bl BlacklistData) []prowlarr.Stream {
+	out := streams[:0:0]
+	for _, s := range streams {
+		if s.InfoHash != "" && bl.blocksHash(s.InfoHash) {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 type WatchlistItem struct {
