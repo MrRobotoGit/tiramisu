@@ -78,7 +78,7 @@ read only at import; a database moved elsewhere is set with `TIRAMISU_STATE_DB`.
 | `proxy_listen_port` | `8080` | Legacy field kept for config compatibility: no listener uses it today |
 | `metrics_port` | `9080` | Metrics, Control Panel, Webhook port |
 | `media_server_type` | `plex` | `plex` or `jellyfin`; selects how the post-sync library refresh is issued and which API the music sync reads |
-| `torrentio_url` | `https://torrentio.strem.fun` | Torrentio base URL, the fallback when Prowlarr is disabled or finds nothing |
+| `torrentio_url` | `https://torrentio.strem.fun` | Torrentio base URL, always searched for movies and series (with Prowlarr's results when Prowlarr is enabled) |
 | `blocklist_enabled` | `false` | Load the peer IP blocklist (not needed behind a VPN) |
 | `blocklist_url` | *(iblocklist Level 1)* | Gzipped blocklist URL, refreshed every 24 h; compression is detected from the content |
 | `blocklist_filter` | `(?i)\bap2p\b\|anti-?p2p` | Keep only ranges whose description matches this regexp; empty loads the list whole |
@@ -107,7 +107,7 @@ read only at import; a database moved elsewhere is set with `TIRAMISU_STATE_DB`.
 | `music_discovery.similar.max_fans` | `100000` | Similar artists with more Deezer fans are too known to suggest (0 = no limit) |
 | `music_discovery.similar.debut_years` | `15` | A similar artist's first album or EP must be at most this old (0 = any age) |
 | `tmdb_api_key` | *(none)* | TMDB API key |
-| `prowlarr.enabled` | `false` | Use Prowlarr as primary indexer (falls back to Torrentio if disabled) |
+| `prowlarr.enabled` | `false` | Also search your Prowlarr indexers. Optional for movies and series, required for the music sync |
 | `prowlarr.api_key` | *(none)* | Prowlarr API key (Settings → General → API Key) |
 | `prowlarr.url` | *(none)* | Prowlarr base URL (e.g. `http://<prowlarr-host>:9696`) |
 | `natpmp.enabled` | `false` | Enable NAT-PMP |

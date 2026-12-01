@@ -96,6 +96,8 @@ For Windows users, a dedicated installer generates a ready-to-use [Dockge](https
 
 ## Plex/Jellyfin and Samba Setup
 
+When Plex or Jellyfin runs on the same machine as Tiramisu, point its libraries at the FUSE mount (`/mnt/tiramisu-mkv-virtual/movies`, `/mnt/tiramisu-mkv-virtual/tv`, ...) and skip Samba. Samba, and the CIFS mount below, are needed only when the media server runs on another machine.
+
 ### Connecting a Media Server
 
 Point the **Media Server** card in the Control Panel at your server, and Tiramisu
@@ -121,6 +123,8 @@ Without a token the media server finds new files on its own scan schedule
 instead. The playback sessions and posters on the dashboard are Plex-only.
 
 ### Samba Configuration
+
+Only when the media server runs on another machine.
 
 Critical parameters in `/etc/samba/smb.conf` to prevent FUSE deadlocks during Plex/Jellyfin library scans:
 

@@ -58,6 +58,8 @@ BitTorrent Peers ←→ anacrolix/torrent fork (peer protocol)
          Plex/Jellyfin Media Server libraries
 ```
 
+Samba and the Synology CIFS mount are the path to a media server on another machine; a media server on the same machine reads the FUSE mount directly.
+
 ### Port Map
 
 | Port | Purpose |

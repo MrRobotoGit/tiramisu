@@ -220,7 +220,7 @@ Paths below use the defaults set by `install.sh`. All are configurable during in
 | `~/Tiramisu/STATE/config.last.json` | Copy of the configuration, rewritten at every save: the way back if the database cannot be opened |
 | `~/Tiramisu/config.json.imported-*` | A `config.json` already imported, kept as it was |
 | `~/Tiramisu/logs/` | All service logs (`tiramisu.log`, `movies-sync.log`, `tv-sync.log`, `watchlist-sync.log`) |
-| `/mnt/tiramisu-mkv-virtual/` | FUSE mount point (served to Plex/Jellyfin -> Samba) |
+| `/mnt/tiramisu-mkv-virtual/` | FUSE mount point (read by Plex/Jellyfin directly, or through Samba) |
 | `/etc/systemd/system/tiramisu.service` | systemd service definition |
 
 **Build (cloned repository)**

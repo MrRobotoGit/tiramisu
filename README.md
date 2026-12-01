@@ -70,7 +70,7 @@ The result is 4K HDR Dolby Vision playback that starts in under a second from th
 ## Features
 
 - **Streams, never downloads.** Each `.mkv` is a live torrent with the correct size, fully seekable. Byte ranges pass through RAM and an optional SSD warmup cache for the first and last megabytes of every file.
-- **A library that maintains itself.** The built-in sync engine finds new, trending and popular titles on TMDB, picks the best release from Prowlarr or Torrentio, upgrades a 1080p entry to 4K when a better release appears, follows TV series season by season, and adds anything on your Plex Watchlist within the hour.
+- **A library that maintains itself.** The built-in sync engine finds new, trending and popular titles on TMDB, picks the best release from Torrentio (and Prowlarr, if you add it), upgrades a 1080p entry to 4K when a better release appears, follows TV series season by season, and adds anything on your Plex Watchlist within the hour.
 - **Music and audiobooks too.** `music/` and `audiobooks/` sit next to `movies/` and `tv/`, read-only, with MusicBrainz or ASIN identities, ready for Plex and Plexamp.
 - **Playback protection.** Adaptive Shield guards against corrupt data and bans bad peers, TailHedge races a second peer when one stalls, PEXChurn frees slots held by useless peers, and the read-ahead adapts to the bitrate.
 - **Friends.** Connect with friends who run Tiramisu, by invitation. A film starts sooner when a friend already has its beginning, and while you watch, friends who have the same film fetch ahead for you. One node can also send its whole library to its friends, so everyone has the same films and series. Your own playback always comes first.
@@ -99,19 +99,19 @@ The result is 4K HDR Dolby Vision playback that starts in under a second from th
 
 ### How the three pieces fit together
 
-**Tiramisu** runs on your Linux device, a Raspberry Pi, a NAS, a VPS, or any always-on machine. It creates a virtual drive that looks like ordinary storage to the rest of your network: it contains thousands of `.mkv` files, each the correct size, each seekable. In reality, none of those files exist on disk. When anything reads a byte, Tiramisu fetches it in real time from the BitTorrent network and passes it through.
+**Tiramisu** runs on your Linux device, a Raspberry Pi, a NAS, a VPS, or any always-on machine. It creates a virtual drive that looks like ordinary storage, to a media server on the same machine or, through a network share, to the rest of your network: it contains thousands of `.mkv` files, each the correct size, each seekable. In reality, none of those files exist on disk. When anything reads a byte, Tiramisu fetches it in real time from the BitTorrent network and passes it through.
 
 **Plex** (or **Jellyfin**, or any media server) sees this virtual hard drive as a normal media library. It scans the files, downloads posters and descriptions from the internet, tracks what you've watched, and makes everything available on your home network, just like it would with a real NAS.
 
 **Infuse** on Apple TV connects to your Plex/Jellyfin library and plays the files using Direct Play: it reads the video stream directly from the file, with no conversion or re-encoding. This is why it plays 4K HDR Dolby Vision without transcoding, even though the data comes from a torrent in real time.
 
-Because Tiramisu exposes standard `.mkv` files on a standard filesystem, any player or media server that can read a network share works: Plex, Jellyfin, Emby, Kodi, VLC, mpv, or anything else. No plugins, no special configuration.
+Because Tiramisu exposes standard `.mkv` files on a standard filesystem, any player or media server that can read a folder or a network share works: Plex, Jellyfin, Emby, Kodi, VLC, mpv, or anything else. No plugins, no special configuration.
 
 ### How your library gets populated automatically
 
 Tiramisu includes a built-in sync engine that runs on a schedule and keeps your library up to date without any manual intervention.
 
-Every day, the engine queries **TMDB** (The Movie Database) for the latest releases, trending titles, and popular movies. For each title it finds, it searches **Prowlarr** (with Torrentio fallback) for the best available torrent (preferring 4K Dolby Vision, falling back to 1080p). If a good torrent is found, it registers it in the engine and creates the corresponding virtual `.mkv` file in the library.
+Every day, the engine queries **TMDB** (The Movie Database) for the latest releases, trending titles, and popular movies. For each title it finds, it searches **Torrentio**, plus **Prowlarr** when configured, for the best available torrent (preferring 4K Dolby Vision, falling back to 1080p). If a good torrent is found, it registers it in the engine and creates the corresponding virtual `.mkv` file in the library.
 
 The next time the media server scans, it finds a new file, downloads the poster and description, and the film appears in your library ready to play.
 
@@ -148,10 +148,11 @@ re-buffering from the beginning.
 | **Go** | 1.27+ (`linux/amd64` or `linux/arm64`), do **not** use the 32-bit `linux/arm` toolchain. Build with `CGO_ENABLED=1`: the SQLite piece-completion layer is cgo |
 | **FUSE 3** | `sudo apt install fuse3 libfuse3-dev` |
 | **systemd** | Native install only, for service management |
-| **Samba** | Native install only, to share the library: `sudo apt install samba` |
-| **Plex/Jellyfin** | Media Server (on Synology or any network host) |
+| **Samba** | Optional, native install only: shares the library with a media server on another machine (`sudo apt install samba`). Not needed when Plex/Jellyfin runs on the same machine and reads the FUSE mount directly |
+| **Plex/Jellyfin** | Media server, on the same machine (reading the FUSE mount) or on any network host |
 | **TMDB API key** | For the sync engine. Free at [themoviedb.org](https://developer.themoviedb.org/docs/getting-started) |
 | **Plex token** | For the sync engine and webhooks. Settings → Account → XML API |
+| **Prowlarr** | Optional for movies and series: Torrentio is always searched. Required for the music sync |
 
 ---
 
@@ -167,7 +168,7 @@ chmod +x install.sh
 ```
 
 The interactive installer handles everything end-to-end:
-1. Installs system dependencies (`fuse3`, `libfuse3-dev`, `gcc`, `samba`, `git`)
+1. Installs system dependencies (`fuse3`, `libfuse3-dev`, `gcc`, `git`, and `samba` if you choose to share the library)
 2. Prompts for all required paths, Plex credentials, TMDB key, and NAT-PMP settings
 3. Generates `config.json` from `config.json.example` (fresh installs only: Tiramisu imports it into `STATE/tiramisu.db` on the first start)
 4. Creates `Tiramisu/STATE/`, `logs/`, and FUSE mount point directories

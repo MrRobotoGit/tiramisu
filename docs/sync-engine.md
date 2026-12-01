@@ -116,9 +116,9 @@ albums (tagged files, or the bundled MusicBrainz metadata provider).
 
 ### Prowlarr Integration
 
-To ensure the system remains functional even when public aggregators like Torrentio are down, Tiramisu includes a **Prowlarr Adapter**. This allows you to use your own self-hosted Prowlarr instance as the primary source for torrents.
+Prowlarr is optional for movies and series: Torrentio is always searched, so the movies, TV and watchlist syncs work without it. With Prowlarr configured, Tiramisu also queries your own indexers (by IMDB ID first) and adds their releases to the candidates: the movies and watchlist syncs merge both lists, and the TV sync uses Torrentio for the seasons Prowlarr left uncovered. Your indexers keep the sync working when Torrentio is down and bring releases Torrentio does not list.
 
-The sync engine implements a **Strict Fallback** logic: it first queries your Prowlarr indexers using IMDB IDs for maximum precision. If no results are found locally, it automatically falls back to Torrentio.
+The **music sync requires Prowlarr**: Torrentio does not index music.
 
 **Configuration** is done in the Control Panel → **Prowlarr Indexer** section (the `prowlarr` block of the configuration):
 

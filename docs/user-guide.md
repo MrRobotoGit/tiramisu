@@ -48,11 +48,15 @@ curl -X POST http://<tiramisu-host>:9080/plex/webhook \
 <details>
 <summary><b>Step 2: Configure the Plex/Jellyfin Library</b></summary>
 
-Add a Movies library in Plex/Jellyfin pointing to the Samba share:
+Add a Movies library in Plex/Jellyfin. With the media server on the same machine as Tiramisu, point it at the FUSE mount:
+```
+/mnt/tiramisu-mkv-virtual/movies
+```
+With the media server on another machine, point it at the Samba share:
 ```
 smb://<tiramisu-host>/tiramisu-mkv-virtual/movies
 ```
-Or, if using Synology, point Plex/Jellyfin to the CIFS mount: `/volume1/Tiramisu/movies`.
+Or, on a Synology, at the CIFS mount: `/volume1/Tiramisu/movies`.
 
 Run a library scan after adding the library. Plex/Jellyfin reads the first megabyte of every `.mkv` file during the scan, this automatically populates the SSD warmup head cache for every title. Subsequent plays will start in under 0.5 seconds.
 
