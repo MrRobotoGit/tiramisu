@@ -118,7 +118,11 @@ func isNewer(current, latest string) (bool, error) {
 	if lv[1] != cv[1] {
 		return lv[1] > cv[1], nil
 	}
-	return lv[2] > cv[2], nil
+	if lv[2] != cv[2] {
+		return lv[2] > cv[2], nil
+	}
+	// A nightly carries the number of the release that will follow it.
+	return strings.Contains(current, "-nightly."), nil
 }
 
 func parseVersion(v string) ([3]int, error) {

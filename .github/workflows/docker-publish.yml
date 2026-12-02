@@ -70,15 +70,17 @@ jobs:
             # Highest release tag, reachable or not: releases are tagged on main.
             base=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -v -e '-' | head -n1)
             base=${base:-v0.0.0}
+            IFS=. read -r major minor patch <<< "${base#v}"
+            next="v$major.$minor.$((patch + 1))"
             skip=false
             if [ "${{ github.event_name }}" = schedule ] && \
                [ $(( $(date +%s) - $(git log -1 --format=%ct "$sha") )) -gt 86400 ]; then
               skip=true
             fi
-            # Semver with a pre-release suffix: the updater reads it as $base and
-            # offers the next release, not an older one.
+            # Semver pre-release of the next patch, as in weekly-release.yml: the
+            # updater offers that release once it is out.
             printf 'nightly=true\nskip=%s\nref=%s\nshort=%s\nversion=%s\n' \
-              "$skip" "$sha" "$short" "$base-nightly.$short" >> "$GITHUB_OUTPUT"
+              "$skip" "$sha" "$short" "$next-nightly.$short" >> "$GITHUB_OUTPUT"
           else
             printf 'nightly=false\nskip=false\nref=%s\nshort=\nversion=%s\n' \
               "${{ github.sha }}" "${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
