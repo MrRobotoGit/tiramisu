@@ -8,7 +8,8 @@
 name: Weekly Release
 
 on:
-  # Cron is UTC only: both runs fire, the one that is not midnight in Rome exits.
+  # Cron is UTC only and may start hours late: any run on Wednesday in Rome
+  # releases, unless a release is already out that day.
   schedule:
     - cron: "1 22,23 * * 2"
   workflow_dispatch:
@@ -42,8 +43,14 @@ jobs:
       - name: Release
         run: |
           set -eu
-          if [ "${{ github.event_name }}" = schedule ] && [ "$(TZ=Europe/Rome date +%H)" != 00 ]; then
-            echo "not midnight in Rome, skipping"; exit 0
+          if [ "${{ github.event_name }}" = schedule ]; then
+            if [ "$(TZ=Europe/Rome date +%u)" != 3 ]; then
+              echo "not Wednesday in Rome, skipping"; exit 0
+            fi
+            published=$(gh release view -R "$GITHUB_REPOSITORY" --json publishedAt --jq .publishedAt)
+            if [ "$(TZ=Europe/Rome date -d "$published" +%F)" = "$(TZ=Europe/Rome date +%F)" ]; then
+              echo "already released today, skipping"; exit 0
+            fi
           fi
           git fetch --tags origin dev main
           dev=$(git rev-parse origin/dev)
