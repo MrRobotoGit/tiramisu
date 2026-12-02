@@ -25,6 +25,16 @@ type NativePumpState struct {
 	interruptPending atomic.Bool // prevents cascade: only the first handle per seek fires Interrupt()
 }
 
+// invalidatePumps aborts the pump reads that may hold bytes of a piece that failed its hash.
+func invalidatePumps(hash string, fileID int, off, end int64) {
+	activePumps.Range(func(_, v any) bool {
+		if ps, ok := v.(*NativePumpState); ok {
+			ps.reader.Invalidate(hash, fileID, off, end)
+		}
+		return true
+	})
+}
+
 // attachToExistingPump links the handle to a running pump exactly once. The caller holds
 // pumpCreationMu, which serializes attaches on this path, and the hasSlot re-check under
 // h.mu keeps the state assignment and the refCount increment together: two reads racing on

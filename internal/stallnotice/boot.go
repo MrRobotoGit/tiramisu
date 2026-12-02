@@ -29,7 +29,9 @@ type Options struct {
 	// sessions forget them. Settle is the read path's fetch bound (piecedrop.Deps).
 	OnCorrupt func(func(hash string, fileID int, off, end int64))
 	DropCache func(path string, off, end int64)
-	Settle    time.Duration
+	// AbortReads: see piecedrop.Deps.
+	AbortReads func(hash string, fileID int, off, end int64)
+	Settle     time.Duration
 }
 
 // Boot builds the manager over the SSD warmup and the read-ahead cache. Without a usable clip
@@ -51,7 +53,7 @@ func Boot(o Options) *Manager {
 		Tick:          o.Tick,
 	})
 	if o.OnCorrupt != nil && o.DropCache != nil {
-		o.OnCorrupt(piecedrop.Handler(piecedrop.Deps{Files: m.Files, DropCache: o.DropCache, Rollback: m.Rollback,
+		o.OnCorrupt(piecedrop.Handler(piecedrop.Deps{Files: m.Files, DropCache: o.DropCache, AbortReads: o.AbortReads, Rollback: m.Rollback,
 			DropWarmup: func(hash string, fileID int, off, end, size int64) {
 				warmup.DiskWarmup.DropRange(hash, fileID, off, end, size) // nil-safe
 			}, Logf: o.Logf, Settle: o.Settle}))

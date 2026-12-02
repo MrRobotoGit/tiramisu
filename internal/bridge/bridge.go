@@ -159,6 +159,8 @@ type NativeReader struct {
 	lastActivity     time.Time
 	interrupted      atomic.Bool // V286: set by Interrupt(), cleared by next startStream
 	timedOut         atomic.Bool // the per-read bound closed the pipe (set by the reading goroutine)
+	heldMu           sync.Mutex
+	heldFrom, heldTo int64       // file range the last ReadAt and the stream's block cover
 	closing          atomic.Bool // Close closed the pipe: no reconnect
 	pipeReaderAtomic atomic.Pointer[io.PipeReader]
 	pieceLen         atomic.Int64
@@ -227,6 +229,9 @@ const readAtFillAttempts = 4
 // every later read of its missing tail into a blocking fetch.
 func (r *NativeReader) ReadAt(p []byte, off int64) (int, error) {
 	deadline := time.Now().Add(pumpReadBound)
+	r.heldMu.Lock()
+	r.heldFrom, r.heldTo = off, off+int64(len(p))+streamBlock
+	r.heldMu.Unlock()
 	total, resets := 0, 0
 	var err error
 	for total < len(p) {
@@ -250,8 +255,10 @@ func (r *NativeReader) ReadAt(p []byte, off int64) (int, error) {
 		resets++
 		r.resetStream()
 	}
-	// A seek aborts the fill deliberately; counting it would poison the metric.
-	if resets > 0 && err != ErrInterrupted {
+	if err == ErrInterrupted {
+		return 0, err // the bytes read before a reconnect may be a failed piece's too
+	}
+	if resets > 0 {
 		if total == len(p) {
 			shortReadRepaired.Add(1)
 		} else {
@@ -423,6 +430,21 @@ func (r *NativeReader) Interrupt() {
 	r.interrupted.Store(true)
 	if pr := r.pipeReaderAtomic.Load(); pr != nil {
 		pr.Close()
+	}
+}
+
+// Invalidate aborts the read in flight, and drops the block its stream holds, when they may hold
+// bytes of [off, end) of the file: a piece there failed its hash. The bytes are in the pipe, out of
+// the piece store's reach, and the read can outlast the caches' second drop (piecedrop.Settle).
+func (r *NativeReader) Invalidate(hash string, fileID int, off, end int64) {
+	if r == nil || r.fileID != fileID || !strings.EqualFold(r.hash, hash) {
+		return
+	}
+	r.heldMu.Lock()
+	overlap := off < r.heldTo && end > r.heldFrom
+	r.heldMu.Unlock()
+	if overlap {
+		r.Interrupt()
 	}
 }
 

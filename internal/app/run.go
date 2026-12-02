@@ -189,7 +189,7 @@ func Run(version string) {
 	warmup.OnWarmupStateChange = host.WarmupActive
 	stallNotices = stallnotice.Boot(stallnotice.Options{Enabled: func() bool { return gc().StallNotice },
 		Goodput: host.Streamer.Goodput, GoodputSeq: host.Streamer.GoodputSeq, CopyAny: raCache.CopyAny, Tick: host.Streamer.Tick(), Logf: logger.Printf,
-		Peers: nativeBridge.ActivePeers, UnchokeSettle: nativeBridge.UnchokeSettle, Announce: announceForNotice, Failed: ttffNoticeShown, OnCorrupt: eng.SetOnCorrupt, DropCache: raCache.Drop, Settle: bridge.FetchTimeout()})
+		Peers: nativeBridge.ActivePeers, UnchokeSettle: nativeBridge.UnchokeSettle, Announce: announceForNotice, Failed: ttffNoticeShown, OnCorrupt: eng.SetOnCorrupt, DropCache: raCache.Drop, AbortReads: invalidatePumps, Settle: bridge.FetchTimeout()})
 	// Lets the warmup package pull the tail window itself (EnsureTail): a prefetch nobody
 	// waits on; it cannot import the bridge, so the dependency is injected.
 	warmup.TailFetch = nativeBridge.PrefetchBlock

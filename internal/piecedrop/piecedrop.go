@@ -7,6 +7,8 @@ import "time"
 
 // Deps wires the caches. Every func must be safe for concurrent use.
 type Deps struct {
+	// AbortReads, when set, aborts the long reads holding bytes of the range: they can outlast Settle.
+	AbortReads func(hash string, fileID int, off, end int64)
 	// Files lists the virtual paths open on a torrent file and the file's size.
 	Files      func(hash string, fileID int) (paths []string, size int64)
 	DropCache  func(path string, off, end int64)
@@ -32,6 +34,9 @@ func Handler(d Deps) func(hash string, fileID int, off, end int64) {
 			if d.Rollback != nil {
 				d.Rollback(hash, fileID, off)
 			}
+		}
+		if d.AbortReads != nil {
+			d.AbortReads(hash, fileID, off, end)
 		}
 		drop()
 		if d.Logf != nil {
