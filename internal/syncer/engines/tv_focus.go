@@ -140,8 +140,10 @@ func (e *TVGoEngine) runFocus(ctx context.Context, req FocusRequest) {
 	e.deadEpisodeKeys = make(map[string]bool)
 	e.deadPackHashes = make(map[string]bool)
 	e.reloadBlacklist()
-	e.populateRegistryFromExisting()
-	e.reconcileRegistry()
+	if err := e.prepareRegistry(); err != nil {
+		e.logger.Printf("[TVFocus] %s: %v", req.Name, err)
+		return
+	}
 
 	seasons := req.Seasons
 	if len(seasons) == 0 {

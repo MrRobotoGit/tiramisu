@@ -215,7 +215,7 @@ func NewTVGoEngine(cfg TVEngineConfig, db *metadb.DB) *TVGoEngine {
 		tmdbLangs:        TMDBEpisodeLanguages(cfg.Language.PreferredFlags),
 	}
 
-	e.registry = e.loadRegistry()
+	e.registry = map[string]TVEpisodeEntry{} // read from the database at each run
 	if db != nil {
 		e.blacklistStore = db
 	}
@@ -324,8 +324,9 @@ func (e *TVGoEngine) Run(ctx context.Context) error {
 	e.stats = TVSyncStats{}
 	e.deadEpisodeKeys = make(map[string]bool)
 	e.deadPackHashes = make(map[string]bool)
-	e.populateRegistryFromExisting()
-	e.reconcileRegistry()
+	if err := e.prepareRegistry(); err != nil {
+		return err
+	}
 
 	// Flagged before discovery: the reaper does not depend on it, and a TMDB outage or
 	// a filter that empties the list must not leave dead packs untouched for days.
@@ -392,27 +393,42 @@ func (e *TVGoEngine) Run(ctx context.Context) error {
 	return nil
 }
 
-func (e *TVGoEngine) loadRegistry() map[string]TVEpisodeEntry {
-	if e.db != nil {
-		entries, err := e.db.AllEpisodes()
-		if err != nil {
-			e.logger.Printf("[TVSync] Warning: failed to load registry from DB: %v", err)
-		} else {
-			reg := make(map[string]TVEpisodeEntry)
-			for _, entry := range entries {
-				reg[entry.EpisodeKey] = TVEpisodeEntry{
-					QualityScore: entry.QualityScore,
-					Hash:         entry.Hash,
-					FilePath:     entry.FilePath,
-					Source:       entry.Source,
-					Created:      entry.Created,
-				}
-			}
-			e.logger.Printf("[TVSync] Loaded %d episodes from StateDB", len(reg))
-			return reg
-		}
+// loadRegistry reads tv_episodes: the Library API and MCP write it while the engine is idle.
+func (e *TVGoEngine) loadRegistry() (map[string]TVEpisodeEntry, error) {
+	entries, err := e.db.AllEpisodes()
+	if err != nil {
+		return nil, err
 	}
-	return make(map[string]TVEpisodeEntry)
+	reg := make(map[string]TVEpisodeEntry, len(entries))
+	for _, entry := range entries {
+		reg[entry.EpisodeKey] = tvEntryOf(entry)
+	}
+	return reg, nil
+}
+
+func tvEntryOf(e metadb.EpisodeEntry) TVEpisodeEntry {
+	return TVEpisodeEntry{
+		QualityScore: e.QualityScore,
+		Hash:         e.Hash,
+		FilePath:     e.FilePath,
+		Source:       e.Source,
+		Created:      e.Created,
+	}
+}
+
+// prepareRegistry readies the registry for a run; the caller holds runMu. Without the rows no
+// run may start: reconcile and cleanup delete what the registry does not list.
+func (e *TVGoEngine) prepareRegistry() error {
+	if e.db != nil {
+		reg, err := e.loadRegistry()
+		if err != nil {
+			return fmt.Errorf("read the episode registry: %w", err)
+		}
+		e.registry = reg
+	}
+	e.populateRegistryFromExisting()
+	e.reconcileRegistry()
+	return nil
 }
 
 func (e *TVGoEngine) populateRegistryFromExisting() {
@@ -1584,6 +1600,16 @@ func (e *TVGoEngine) reconcileRegistry() {
 	removed := 0
 	for key, entry := range e.registry {
 		if _, err := os.Stat(entry.FilePath); os.IsNotExist(err) {
+			if e.db != nil { // replaced since it was read: the row is not the ghost's
+				row, ok, err := e.db.GetEpisode(key)
+				if err != nil {
+					continue
+				}
+				if ok && row.FilePath != entry.FilePath {
+					e.registry[key] = tvEntryOf(*row)
+					continue
+				}
+			}
 			delete(e.registry, key)
 			if e.db != nil {
 				if err := e.db.DeleteEpisode(key); err != nil {
@@ -1597,6 +1623,19 @@ func (e *TVGoEngine) reconcileRegistry() {
 	if removed > 0 {
 		e.logger.Printf("[TVSync] Reconciliation complete: %d ghost entries removed", removed)
 	}
+}
+
+// registeredElsewhere reports a stub the run's registry lacks but must not be deleted: the
+// Library API registered it meanwhile, or just wrote it and its row is about to follow.
+func (e *TVGoEngine) registeredElsewhere(path string, info os.FileInfo) bool {
+	if time.Since(info.ModTime()) < time.Minute {
+		return true
+	}
+	if e.db == nil {
+		return false
+	}
+	rows, err := e.db.EpisodesByFilePath(path)
+	return err != nil || len(rows) > 0
 }
 
 func (e *TVGoEngine) cleanupOrphanedFiles(ctx context.Context) {
@@ -1613,7 +1652,7 @@ func (e *TVGoEngine) cleanupOrphanedFiles(ctx context.Context) {
 		if err != nil || !strings.HasSuffix(strings.ToLower(path), ".mkv") {
 			return nil
 		}
-		if !regPaths[path] {
+		if !regPaths[path] && !e.registeredElsewhere(path, info) {
 			e.removeStub(ctx, path, e.readHashFromMKV(path))
 		}
 		return nil
