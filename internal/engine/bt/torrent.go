@@ -24,7 +24,17 @@ func (t *Torrent) Client() *Client              { return t.c }
 func (t *Torrent) AddTrackers(tiers [][]string) { t.t.AddTrackers(tiers) }
 func (t *Torrent) SetMaxConns(n int)            { t.t.SetMaxEstablishedConns(n) }
 func (t *Torrent) Drop()                        { _ = t.c.drop(t.t) }
-func (t *Torrent) HasInfo() bool                { return t.t.Info() != nil }
+
+// HasInfo is true once the info is fully installed: the fork sets its info pointer before it has
+// built the file list, the length and the pieces.
+func (t *Torrent) HasInfo() bool {
+	select {
+	case <-t.t.GotInfo():
+		return true
+	default:
+		return false
+	}
+}
 
 // Name is the info name, or the display name before info.
 func (t *Torrent) Name() string { return t.t.Name() }

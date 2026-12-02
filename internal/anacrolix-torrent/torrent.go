@@ -451,7 +451,7 @@ func (t *Torrent) invalidateMetadata() {
 		t.metadataCompletedChunks[i] = false
 	}
 	t.nameMu.Lock()
-	t.gotMetainfoC = make(chan struct{})
+	// gotMetainfoC stays: it is still open here, and a new one would strand whoever waits on it.
 	t.info = nil
 	t.nameMu.Unlock()
 }
