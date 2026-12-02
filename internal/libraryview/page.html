@@ -310,7 +310,7 @@
   /* Fixed height: the sheet does not grow when the data replace the skeleton. */
   .drawer { inset: auto 0 0 0; width: auto; height: 88dvh; max-height: 88dvh; border-left: 0; border-radius: 14px 14px 0 0; transform: translateY(100%); overscroll-behavior: contain; z-index: 61; padding-bottom: env(safe-area-inset-bottom, 0px); }
   .drawer, .drawer.open { box-shadow: none; }
-  .drawer .sw-grab { display: block; flex: 0 0 4px; margin-top: 10px; position: relative; z-index: 3; } /* above the top fade */
+  .drawer .sw-grab { display: block; flex: 0 0 4px; margin-top: 10px; position: sticky; top: 10px; z-index: 3; } /* stays put while the sheet scrolls, above the top fade */
   /* What scrolls under the sheet's rounded top fades out instead of being cut. */
   .drawer::before { content: ''; position: sticky; top: 0; display: block; flex: 0 0 32px; height: 32px; margin-bottom: -32px; background: linear-gradient(var(--panel) 30%, transparent); z-index: 2; pointer-events: none; }
   .drawer .dh { display: none; }
