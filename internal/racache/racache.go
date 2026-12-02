@@ -361,16 +361,22 @@ func (c *Cache) Put(p string, start, end int64, d []byte) {
 		poolCap = 16 * 1024 * 1024
 	}
 	var dataCopy []byte
-	select {
-	case buf := <-c.pool:
-		if int64(cap(buf)) >= dataSize {
-			dataCopy = buf[:dataSize]
-		} else {
-			// Buffer predates a smaller base config; too small now, let GC take it.
+	if dataSize < poolCap/2 {
+		// A short chunk (aborted fill, end of file) gets its own size: the budget counts bytes,
+		// so a whole buffer under each would hold gigabytes uncounted. Full chunks are larger.
+		dataCopy = make([]byte, dataSize)
+	} else {
+		select {
+		case buf := <-c.pool:
+			if int64(cap(buf)) >= dataSize {
+				dataCopy = buf[:dataSize]
+			} else {
+				// Buffer predates a smaller base config; too small now, let GC take it.
+				dataCopy = allocChunk(dataSize, poolCap)
+			}
+		default:
 			dataCopy = allocChunk(dataSize, poolCap)
 		}
-	default:
-		dataCopy = allocChunk(dataSize, poolCap)
 	}
 	copy(dataCopy, d)
 
