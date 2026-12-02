@@ -58,7 +58,12 @@ func (t *Torrent) useActiveTorrentSource(source string) error {
 	if err != nil {
 		return err
 	}
-	return t.MergeSpec(TorrentSpecFromMetaInfo(&mi))
+	// The response is not trusted: an info that does not decode is an error, not a panic.
+	spec, err := TorrentSpecFromMetaInfoErr(&mi)
+	if err != nil {
+		return err
+	}
+	return t.MergeSpec(spec)
 }
 
 func getTorrentSource(ctx context.Context, source string, hc *http.Client) (mi metainfo.MetaInfo, err error) {

@@ -91,6 +91,10 @@ func (d *Decoder) Decode(msg *Message) (err error) {
 		length = 0
 		return
 	case Extended:
+		// Without this the id byte wraps length and the payload is allocated at 4 GiB.
+		if length == 0 {
+			return errors.New("extended message without an id")
+		}
 		var b byte
 		b, err = readByte()
 		if err != nil {

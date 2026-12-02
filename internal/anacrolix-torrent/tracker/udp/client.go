@@ -195,7 +195,11 @@ func (me ErrorResponse) Error() string {
 func (cl *Client) request(ctx context.Context, action Action, body []byte) (respBody []byte, addr net.Addr, err error) {
 	respChan := make(chan DispatchedResponse, 1)
 	t := cl.Dispatcher.NewTransaction(func(dr DispatchedResponse) {
-		respChan <- dr
+		// Only the first response counts; blocking on a repeated one would hold the dispatcher lock.
+		select {
+		case respChan <- dr:
+		default:
+		}
 	})
 	defer t.End()
 	ctx, cancel := context.WithCancel(ctx)

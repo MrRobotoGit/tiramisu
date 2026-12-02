@@ -278,7 +278,9 @@ func (t *Torrent) selectivePieceAvailabilityFromPeers(i pieceIndex) (count int) 
 		if _, ok := t.connsWithAllPieces[peer]; ok {
 			return
 		}
-		if peer.peerHasPiece(i) {
+		// Only the pieces actually claimed, as decPeerPieceAvailability takes back: before the info trims
+		// claims past the end, peerHasPiece may report all of them.
+		if peer.peerPieces().ContainsInt(i) {
 			count++
 		}
 	})
@@ -3777,6 +3779,11 @@ func sendUtHolepunchMsg(
 	addrPort netip.AddrPort,
 	errCode utHolepunch.ErrCode,
 ) {
+	// Incoming extended messages are routed by the ids we advertise: the sender may not have
+	// advertised ut_holepunch itself, so there is no id to reply with (GHSA-c5j3-3rp9-c4rv).
+	if !pc.supportsExtension(utHolepunch.ExtensionName) {
+		return
+	}
 	holepunchMsg := utHolepunch.Msg{
 		MsgType:  msgType,
 		AddrPort: addrPort,
@@ -3823,6 +3830,7 @@ func (t *Torrent) handleReceivedUtHolepunchMsg(msg utHolepunch.Msg, sender *Peer
 			// There's no better error code. The sender's address itself is invalid. I don't see
 			// this error message being appropriate anywhere else anyway.
 			sendMsg(sender, utHolepunch.Error, msg.AddrPort, utHolepunch.NoSuchPeer)
+			return nil
 		}
 		targets := t.peerConnsWithDialAddrPort(msg.AddrPort)
 		if len(targets) == 0 {
@@ -3841,6 +3849,17 @@ func (t *Torrent) handleReceivedUtHolepunchMsg(msg utHolepunch.Msg, sender *Peer
 	case utHolepunch.Connect:
 		holepunchAddr := msg.AddrPort
 		t.logger.Printf("got holepunch connect request for %v from %p", holepunchAddr, sender)
+		// Connects skip the dial rate limiter and any peer can send them for any address, repeatedly:
+		// count attempts, not addresses.
+		attempts := 0
+		for _, forAddr := range t.halfOpen {
+			attempts += len(forAddr)
+		}
+		if attempts >= t.cl.config.HalfOpenConnsPerTorrent ||
+			t.cl.numHalfOpen >= t.cl.config.TotalHalfOpenConns {
+			torrent.Add("holepunch connects dropped at half-open limit", 1)
+			return nil
+		}
 		if g.MapContains(t.cl.undialableWithoutHolepunch, holepunchAddr) {
 			setAdd(&t.cl.undialableWithoutHolepunchDialedAfterHolepunchConnect, holepunchAddr)
 			if g.MapContains(t.cl.accepted, holepunchAddr) {
