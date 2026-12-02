@@ -833,7 +833,7 @@ compile_binary() {
 
     # Embed version: try local git tag first, then GitHub API, then version.go
     local app_version
-    app_version=$(git describe --tags --abbrev=0 2>/dev/null || true)
+    app_version=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
 
     if [ -z "$app_version" ] && command -v curl >/dev/null 2>&1; then
         app_version=$(curl -fsSL --max-time 5 \
