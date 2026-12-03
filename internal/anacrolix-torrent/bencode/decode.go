@@ -119,8 +119,23 @@ func (d *Decoder) readUntil(sep byte) {
 	}
 }
 
+// Most input bytes an error quotes: errors are copied once per enclosing dict and kept by callers,
+// so their size must not grow with the input.
+const maxErrorInputLen = 64
+
+func quoteInput(s string) string {
+	if len(s) <= maxErrorInputLen {
+		return strconv.Quote(s)
+	}
+	return fmt.Sprintf("%q... (%v bytes)", s[:maxErrorInputLen], len(s))
+}
+
 func checkForIntParseError(err error, offset int64) {
 	if err != nil {
+		// strconv puts the whole number in its error, and the number has no length limit.
+		if ne, ok := err.(*strconv.NumError); ok && len(ne.Num) > maxErrorInputLen {
+			err = &strconv.NumError{Func: ne.Func, Num: ne.Num[:maxErrorInputLen] + "...", Err: ne.Err}
+		}
 		panic(&SyntaxError{
 			Offset: offset,
 			What:   err,
@@ -444,10 +459,10 @@ func (d *Decoder) parseDict(v reflect.Value) error {
 			var if_ interface{}
 			if_, ok = d.parseValueInterface()
 			if if_ == nil {
-				return fmt.Errorf("error parsing value for key %q", keyStr)
+				return fmt.Errorf("error parsing value for key %s", quoteInput(keyStr))
 			}
 			if !ok {
-				return fmt.Errorf("missing value for key %q", keyStr)
+				return fmt.Errorf("missing value for key %s", quoteInput(keyStr))
 			}
 			continue
 		}
@@ -457,11 +472,11 @@ func (d *Decoder) parseDict(v reflect.Value) error {
 		if err != nil {
 			var target *UnmarshalTypeError
 			if !(errors.As(err, &target) && df.Tags.IgnoreUnmarshalTypeError()) {
-				return fmt.Errorf("parsing value for key %q: %w", keyStr, err)
+				return fmt.Errorf("parsing value for key %s: %w", quoteInput(keyStr), err)
 			}
 		}
 		if !ok {
-			return fmt.Errorf("missing value for key %q", keyStr)
+			return fmt.Errorf("missing value for key %s", quoteInput(keyStr))
 		}
 		df.Get(v)(setValue)
 	}
@@ -774,12 +789,12 @@ func (d *Decoder) parseDictInterface() interface{} {
 			})
 		}
 		if lastKeyOk && key <= lastKey {
-			d.throwSyntaxError(start, fmt.Errorf("dict keys unsorted: %q <= %q", key, lastKey))
+			d.throwSyntaxError(start, fmt.Errorf("dict keys unsorted: %s <= %s", quoteInput(key), quoteInput(lastKey)))
 		}
 		start = d.Offset
 		valuei, ok := d.parseValueInterface()
 		if !ok {
-			d.throwSyntaxError(start, fmt.Errorf("dict elem missing value [key=%v]", key))
+			d.throwSyntaxError(start, fmt.Errorf("dict elem missing value [key=%s]", quoteInput(key)))
 		}
 
 		lastKey = key
