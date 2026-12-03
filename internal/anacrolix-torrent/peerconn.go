@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/bits"
 	"math/rand"
 	"net"
 	"net/netip"
@@ -581,12 +582,28 @@ func (c *PeerConn) maximumPeerRequestChunkLength() (_ Option[int]) {
 	return Some(uploadRateLimiter.Burst())
 }
 
+// Keys for requestedChunkLengthKey, formatted once.
+var requestedChunkLengthKeys = func() (keys [32]string) {
+	for i := range keys {
+		keys[i] = strconv.FormatUint(1<<i, 10)
+	}
+	return
+}()
+
+// Lengths are peer-controlled: only powers of two get their own key, so the global map stays bounded.
+func requestedChunkLengthKey(l pp.Integer) string {
+	if l != 0 && l&(l-1) == 0 {
+		return requestedChunkLengthKeys[bits.TrailingZeros32(uint32(l))]
+	}
+	return "other"
+}
+
 // startFetch controls whether the request server is kicked. Production callers must pass true: a
 // request added with startFetch false is not picked up by the server loop, and nothing else will
 // ever serve it, so the peer would wait for a chunk that never arrives. (Tests pass false to drive
 // serving explicitly.)
 func (c *PeerConn) onReadRequest(r Request, startFetch bool) error {
-	requestedChunkLengths.Add(strconv.FormatUint(r.Length.Uint64(), 10), 1)
+	requestedChunkLengths.Add(requestedChunkLengthKey(r.Length), 1)
 	if _, ok := c.peerRequests[r]; ok {
 		torrent.Add("duplicate requests received", 1)
 		if c.fastEnabled() {
@@ -813,6 +830,9 @@ func (c *PeerConn) logProtocolBehaviour(level log.Level, format string, arg ...i
 // exit. Returning will end the connection.
 func (c *PeerConn) mainReadLoop() (err error) {
 	defer func() {
+		if peerReadEndHook != nil {
+			peerReadEndHook(c)
+		}
 		if err != nil {
 			torrent.Add("connection.mainReadLoop returned with error", 1)
 		} else {
