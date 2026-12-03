@@ -40,11 +40,12 @@
         .lang-chip button { border: 0; background: transparent; color: inherit; cursor: pointer; opacity: .7; padding: 0 4px; font: inherit; }
         .lang-chip button:hover { opacity: 1; }
         .picker-anchor { position: relative; }
-        .picker { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: 260px; background: var(--panel); border: 1px solid var(--hair2); border-radius: 6px; padding: 8px; }
+        .picker { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: 260px; background: var(--panel); border: 1px solid var(--hair2); border-radius: 6px; padding: 0 0 4px; overflow: hidden; }
         .picker.open { display: block; }
-        .picker input { width: 100%; height: 30px; border: 1px solid var(--hair); border-radius: 4px; background: var(--well); padding: 0 8px; outline: 0; }
-        .picker-list { max-height: 220px; overflow-y: auto; margin-top: 6px; display: flex; flex-direction: column; }
-        .picker-item { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 6px; border-radius: 4px; cursor: pointer; text-align: left; }
+        .card:has(.picker.open) { overflow: visible; }
+        .picker input { width: 100%; height: 34px; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; background: transparent; padding: 0 16px; outline: 0; }
+        .picker-list { max-height: 220px; overflow-y: auto; margin-top: 4px; display: flex; flex-direction: column; }
+        .picker-item { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 6px 16px; border-radius: 0; cursor: pointer; text-align: left; }
         .picker-item:hover { background: var(--well); }
         .picker-item .code { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--ink3); }
         .picker-item[disabled] { opacity: .35; cursor: default; }
@@ -101,9 +102,9 @@
         .seg .preset-custom:not(.active) { opacity: .45; }
         .search .input { width: 300px; }
         .search .kbd { font-family: var(--mono); font-size: 10px; color: var(--ink3); border: 1px solid var(--hair2); border-radius: 3px; padding: 0 4px; }
-        .search-results { display: none; position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30; background: var(--panel); border: 1px solid var(--hair2); border-radius: 6px; padding: 4px; }
+        .search-results { display: none; position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30; background: var(--panel); border: 1px solid var(--hair2); border-radius: 6px; padding: 4px 0; overflow: hidden; }
         .search-results.open { display: block; }
-        .search-results button { display: flex; width: 100%; gap: 8px; align-items: baseline; border: 0; background: transparent; padding: 7px 8px; border-radius: 4px; cursor: pointer; text-align: left; }
+        .search-results button { display: flex; width: 100%; gap: 8px; align-items: baseline; border: 0; background: transparent; padding: 7px 16px; border-radius: 0; cursor: pointer; text-align: left; }
         .search-results button:hover, .search-results button.hl { background: var(--well); }
         .search-results .sec { margin-left: auto; font-size: 10px; color: var(--ink3); white-space: nowrap; }
         .flash { animation: flash 1.6s ease-out; border-radius: 4px; }
@@ -154,7 +155,7 @@
         .acc-dialog .input input { width: 100%; }
         .acc-dlg-foot { display: flex; align-items: center; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--hair); background: var(--well); }
         .acc-err { display: flex; align-items: center; gap: 8px; color: var(--accent-ink); font-size: 11px; }
-        .acc-token { display: flex; align-items: center; gap: 10px; padding: 0 6px 0 12px; height: 40px; border: 1px solid var(--ink); border-radius: 4px; background: var(--well); }
+        .acc-token { display: flex; align-items: center; gap: 10px; padding: 0 6px 0 12px; height: 40px; border: 1px solid var(--ink); border-radius: 11px; background: var(--well); }
         .acc-token code { flex: 1; font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
         .acc-snippet { margin: 0; padding: 14px 16px; border-radius: 4px; background: var(--term); color: var(--term-text); font-family: var(--mono); font-size: 11px; line-height: 16px; white-space: pre-wrap; word-break: break-all; }
         .tls-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -165,7 +166,7 @@
         .tls-num { flex: 0 0 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--hair2); display: inline-flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 10px; color: var(--ink3); }
         .tls-num.now { box-shadow: inset 0 0 0 1.5px var(--ink); color: var(--ink); }
         .tls-num.done { background: var(--ink); box-shadow: none; color: var(--inv); font-family: inherit; font-size: 11px; }
-        .tls-addr { display: flex; align-items: center; gap: 10px; padding: 0 4px 0 12px; height: 36px; max-width: 520px; background: var(--well); border: 1px solid var(--hair); border-radius: 4px; }
+        .tls-addr { display: flex; align-items: center; gap: 10px; padding: 0 6px 0 12px; height: 40px; max-width: 520px; background: var(--well); border: 1px solid var(--hair); border-radius: 11px; }
         .tls-addr code { flex: 1; font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .tls-step .b > .seg, .tls-step .b > .tls-line { align-self: flex-start; max-width: 100%; }
         .tls-fp { min-width: 0; word-break: break-all; }
@@ -222,7 +223,7 @@
         .fl-prog { display: flex; flex-direction: column; gap: 8px; }
         .fl-prog .h { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
         .fl-bar { height: 6px; border-radius: 3px; background: var(--well); border: 1px solid var(--hair); overflow: hidden; }
-        .fl-bar > span { display: block; height: 100%; background: var(--friend); border-radius: 3px; }
+        .fl-bar > span { display: block; height: 100%; background: var(--friend); border-radius: 2px; }
         .fl-bar.thin { height: 4px; width: 300px; max-width: 100%; }
         .fl-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
         .fl-stat { display: flex; flex-direction: column; gap: 4px; }
