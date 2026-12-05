@@ -305,7 +305,8 @@ configuration and never in its history. If sign-in is on and that database canno
 
 The Tiramisu player app pairs with the engine (the user approves the device in
 **Access → Devices**) and keeps a **player token**, which opens
-`/api/player/v1` and nothing else, even with sign-in off. The full list of
+`/api/player/v1` and `POST /api/library/remove` (deleting a title from its page)
+and nothing else, even with sign-in off. The full list of
 endpoints is in `/api-docs`.
 
 The pairing hands the app the keys it uses itself: `tmdb_key` (artwork) and
