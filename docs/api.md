@@ -308,6 +308,15 @@ The Tiramisu player app pairs with the engine (the user approves the device in
 `/api/player/v1` and nothing else, even with sign-in off. The full list of
 endpoints is in `/api-docs`.
 
+The pairing hands the app the keys it uses itself: `tmdb_key` (artwork) and
+`mdblist_key` (ratings, from `mdblist_api_key`; empty when not set). A device
+already paired reads the current ones again, without pairing anew:
+
+```bash
+curl -H "Authorization: Bearer $PLAYER_TOKEN" http://127.0.0.1:9080/api/player/v1/keys
+# {"tmdb_key":"…","mdblist_key":"…"}
+```
+
 With Plex or Jellyfin configured, the app can play straight from the media
 server. It asks Tiramisu for a credential of its own; the admin token in the
 configuration never leaves the engine:
@@ -410,7 +419,7 @@ whether a restart is pending; with sign-in on it needs a browser session, like t
 rest of `/api/auth/*` (tokens are refused).
 
 **Secrets are write-only.** `GET /api/config` never returns `plex.token`,
-`tmdb_api_key` or `prowlarr.api_key`: it reports whether each is set in
+`tmdb_api_key`, `prowlarr.api_key` or `mdblist_api_key`: it reports whether each is set in
 `secrets_configured`. A `POST` that leaves one empty keeps the stored value.
 
 ---
