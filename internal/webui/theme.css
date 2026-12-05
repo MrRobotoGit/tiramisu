@@ -132,6 +132,7 @@ button, input, select { font: inherit; color: inherit; }
 .brand br { display: none; }
 .grille { display: grid; grid-template-columns: repeat(3, 4px); gap: 3px; }
 .grille i { width: 4px; height: 4px; border-radius: 50%; background: var(--ink); }
+.grille i:nth-child(5) { background: var(--accent); } /* brand: the centre dot is the lamp */
 /* Rail logo: the 3x3 square is as tall as "tiramisu" (top of the t to the baseline) and
    "unified engine" sits under the word at its exact width (Inter, metrics fixed by the bundled font). */
 .brand:has(.sub) { align-items: flex-start; }
