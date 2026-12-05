@@ -948,7 +948,10 @@
           .map(c => {
             // The player app says more than the server it went through: "Apple TV · Infuse".
             const app = (c.product || '').replace(/^Plex for .*/, 'Plex') || via[c.source] || c.source || '?';
-            return [c.hash, { label: `${c.device} · ${c.source === 'smb' ? 'SMB' : app}`, state: c.state || '', pos: c.position_s || 0 }];
+            // A paired app arrives as "Apple TV - Tiramisu": device and app, like the others.
+            const label = c.source === 'tiramisu' ? `${c.device.replace(/\s+-\s+Tiramisu$/, '')} · Tiramisu`
+              : `${c.device} · ${c.source === 'smb' ? 'SMB' : app}`;
+            return [c.hash, { label, state: c.state || '', pos: c.position_s || 0 }];
           }));
       }
     } catch (_) { }
