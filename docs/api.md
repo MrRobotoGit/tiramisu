@@ -341,29 +341,6 @@ curl -H "Authorization: Bearer $PLAYER_TOKEN" http://127.0.0.1:9080/api/player/v
   `502` that it could not be reached or refused the admin token. After a `401`
   from the media server, call again with `?refresh=1`.
 
-The app can remove a film, an episode or a whole series from the library. It
-names the title as `/titles` does: `path` for one title (with `"scope":"show"`
-and an episode's path, its whole series), `imdb` for a film, `show_imdb` for a
-series. Each title goes through the same removal as `POST /api/library/remove`
-(stub, then its `tv_episodes` row, then the torrent once nothing else cites it),
-and the media server rescans. `blacklist` defaults to `true`, so the sync does not
-add the title back:
-
-```bash
-curl -X POST -H "Authorization: Bearer $PLAYER_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"show_imdb":"tt5753856"}' http://127.0.0.1:9080/api/player/v1/library/remove
-# {"removed":[{"path":"tv/Dark (2017)/Season.01/Dark_S01E01_aaaaaaaa.mkv","kind":"episode",…}],
-#  "blacklisted":true}
-```
-
-- `removed` lists the titles gone, in the `/titles` shape.
-- `404`: no such title. `400`: not exactly one of `path`/`imdb`/`show_imdb`, or
-  audio (music and audiobooks are not removed from the player).
-- `409`: one of the titles is playing (nothing is removed), or the library comes
-  from a Friends master.
-- `500`: some titles could not be removed. The body still carries `removed`,
-  plus `failed` (each with `path` and `error`) for the titles left in the library.
-
 ---
 
 ## HTTPS
