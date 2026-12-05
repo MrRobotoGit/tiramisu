@@ -301,6 +301,39 @@ configuration and never in its history. If sign-in is on and that database canno
 
 ---
 
+## Player API (`/api/player/v1`)
+
+The Tiramisu player app pairs with the engine (the user approves the device in
+**Access → Devices**) and keeps a **player token**, which opens
+`/api/player/v1` and nothing else, even with sign-in off. The full list of
+endpoints is in `/api-docs`.
+
+With Plex or Jellyfin configured, the app can play straight from the media
+server. It asks Tiramisu for a credential of its own; the admin token in the
+configuration never leaves the engine:
+
+```bash
+curl -H "Authorization: Bearer $PLAYER_TOKEN" http://127.0.0.1:9080/api/player/v1/mediaserver
+# {"type":"plex","url":"http://192.168.1.5:32400","name":"Living Room",
+#  "token":"transient-…","expires_at":1796569200}
+```
+
+- **Plex:** a transient token from the Plex server (`/security/token`). Plex
+  keeps it up to 48 hours and drops it when the server restarts; `expires_at`
+  is announced at 47 hours and Tiramisu hands out the same token until an hour
+  before that. Revoking the device cannot revoke a token already issued: it lapses
+  on its own.
+- **Jellyfin:** an API key per device, named `Tiramisu-<token id> <device>` in
+  the Jellyfin dashboard and reused on every call (`expires_at` is `0`). Revoking
+  the device in **Access → Devices** deletes its key. Like every Jellyfin API key,
+  it carries administrator rights on the Jellyfin server.
+- A media server configured as `localhost` is answered with the address the
+  device used to reach Tiramisu. `404` means no media server is configured,
+  `502` that it could not be reached or refused the admin token. After a `401`
+  from the media server, call again with `?refresh=1`.
+
+---
+
 ## HTTPS
 
 `:9080` can serve HTTPS itself: **Control Panel → Access → HTTPS**, switch it on,
