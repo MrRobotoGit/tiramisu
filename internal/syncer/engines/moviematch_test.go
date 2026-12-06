@@ -31,8 +31,8 @@ func TestMovieFilenameEvidence(t *testing.T) {
 		{"same-year franchise mismatch", "Sentinels.Last.Stand.Encore.2026.ITA.ENG.2160p.STUDIO.WEB-DL.DDP.5.1.DV.HDR.H.265-GROUP.mkv", []string{"Sentinels: Reckoning"}, 2026, false, true},
 		{"earlier installment mismatch", "Aridia Part One (2021).mkv", []string{"Aridia: Part Three"}, 2026, false, true},
 		{"correct", "Aridia.Part.Two.2024.2160p.WEB-DL.DDP5.1.H.265-GROUP.mkv", []string{"Aridia: Part Two"}, 2024, true, true},
-		{"sequel not prefix", "Aridia.Part.Two.2024.2160p.mkv", []string{"Aridia"}, 2024, false, true},
-		{"shorter title not prefix", "Aridia.2024.2160p.mkv", []string{"Aridia: Part Two"}, 2024, false, true},
+		{"unqualified original title is ambiguous", "Aridia.Part.Two.2024.2160p.mkv", []string{"Aridia"}, 2024, true, false},
+		{"missing installment is ambiguous", "Aridia.2024.2160p.mkv", []string{"Aridia: Part Two"}, 2024, true, false},
 		{"remake year", "Aridia.1984.1080p.BluRay.x264.mkv", []string{"Aridia"}, 2021, false, true},
 		{"localized", "Le.Fabuleux.Destin.d.Amelie.Poulain.2001.1080p.mkv", []string{"Amélie", "Le Fabuleux Destin d'Amélie Poulain"}, 2001, true, true},
 		{"original", "Sen.to.Chihiro.no.Kamikakushi.2001.1080p.mkv", []string{"Spirited Away", "Sen to Chihiro no Kamikakushi"}, 2001, true, true},
@@ -50,8 +50,8 @@ func TestMovieFilenameEvidence(t *testing.T) {
 		{"hash file", "cccccccccccccccccccccccccccccccccccccccc.mkv", []string{"Aridia"}, 2021, true, false},
 		{"unbounded opaque file", "xZqRbTkLp.mkv", []string{"Aridia"}, 2021, true, false},
 		{"missing titles", "Aridia.1984.1080p.mkv", nil, 2021, true, false},
-		{"parent cannot disguise mismatch", "Aridia.2021/Other.Movie.2021.2160p.mkv", []string{"Aridia"}, 2021, false, true},
-		{"windows path", `Aridia.2021\Other.Movie.2021.2160p.mkv`, []string{"Aridia"}, 2021, false, true},
+		{"parent cannot identify unrelated basename", "Aridia.2021/Other.Movie.2021.2160p.mkv", []string{"Aridia"}, 2021, true, false},
+		{"windows path", `Aridia.2021\Other.Movie.2021.2160p.mkv`, []string{"Aridia"}, 2021, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			match, decidable := fileMatchesMovie(tc.file, tc.titles, tc.year)
@@ -68,18 +68,24 @@ const movieMatchFallbackHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 type movieMatchBackend struct {
 	files          map[string][]FileStat
 	added, removed []string
+	infoErrors     map[string]error
+	addErrors      map[string]error
+	onInfo         func()
 }
 
 func (b *movieMatchBackend) Add(_ context.Context, magnet, _ string) (string, bool, error) {
 	hash := magnetHash.FindStringSubmatch(magnet)[1]
 	b.added = append(b.added, hash)
-	return hash, true, nil
+	return hash, b.addErrors[hash] == nil, b.addErrors[hash]
 }
 func (b *movieMatchBackend) AddTorrentFile(context.Context, []byte, string) (string, error) {
 	return "", fmt.Errorf("unexpected torrent upload")
 }
 func (b *movieMatchBackend) Info(_ context.Context, hash string) (*TorrentStats, error) {
-	return &TorrentStats{FileStats: b.files[hash]}, nil
+	if b.onInfo != nil {
+		b.onInfo()
+	}
+	return &TorrentStats{FileStats: b.files[hash]}, b.infoErrors[hash]
 }
 func (b *movieMatchBackend) Remove(_ context.Context, hash string) error {
 	b.removed = append(b.removed, hash)
@@ -93,13 +99,16 @@ type movieMatchFixture struct {
 	lookups, aliases atomic.Int32
 }
 
-func newMovieMatchFixture(t *testing.T, metadataStatus, aliasStatus int, fallback bool) *movieMatchFixture {
+func newMovieMatchFixture(t *testing.T, metadataStatus, aliasStatus int, fallback bool, onLookup ...func()) *movieMatchFixture {
 	t.Helper()
 	f := &movieMatchFixture{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/find/"):
 			f.lookups.Add(1)
+			for _, hook := range onLookup {
+				hook()
+			}
 			w.WriteHeader(metadataStatus)
 			if metadataStatus == 200 {
 				fmt.Fprint(w, `{"movie_results":[{"id":1,"title":"Aridia: Part Three","original_title":"Aridia: Part Three","release_date":"2026-12-18"}]}`)
@@ -253,8 +262,8 @@ func TestMovieMismatchKeepsExistingDeadStub(t *testing.T) {
 	if len(b.removed) != 1 || b.removed[0] != movieMatchHash {
 		t.Fatalf("removed=%v", b.removed)
 	}
-	if _, ok := e.recheckCache["tt0000001"]; ok {
-		t.Fatal("mismatch cached as no better stream")
+	if e.recheckCache["tt0000001"].Reason != "filename_mismatch" {
+		t.Fatal("missing title-scoped filename cooldown")
 	}
 }
 
@@ -281,9 +290,11 @@ func TestMovieFilenameCheckCancellation(t *testing.T) {
 	f := newMovieMatchFixture(t, 200, 200, false)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	v := movieFilenameValidator{mode: "enforce", imdb: "tt0000001", client: tmdb.NewClient(""), logger: log.New(io.Discard, "", 0)}
-	if v.allows(ctx, "Aridia Part One (2021).mkv", "release", movieMatchHash) {
-		t.Fatal("cancellation allowed stub creation")
+	for _, mode := range []string{"off", "report", "enforce"} {
+		v := movieFilenameValidator{mode: mode, imdb: "tt0000001", client: tmdb.NewClient(""), logger: log.New(io.Discard, "", 0)}
+		if !v.allows(ctx, "Aridia Part One (2021).mkv", "release", movieMatchHash) {
+			t.Fatalf("%s classified cancellation as a filename contradiction", mode)
+		}
 	}
 	if f.lookups.Load() != 0 {
 		t.Fatal("cancelled check contacted TMDB")

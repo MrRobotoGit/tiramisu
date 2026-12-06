@@ -211,16 +211,24 @@ failed lookups are retried on the next search.
 
 Only the selected video's basename is checked, not the enclosing directory or a
 smaller matching file. The matcher shares the TV check's accent and punctuation
-normalization, but requires title equality after removing common edition suffixes;
-a franchise prefix alone cannot identify a film. A year or technical marker bounds
-the title. Missing evidence, generic/opaque filenames, or unavailable TMDB titles
-are accepted. Missing years are allowed; adjacent years are tolerated for local
+normalization, strips common group/site prefixes and edition suffixes, and recognizes
+numbered forms such as "Part Two" and "2". Year, technical, and language markers
+bound the title. A shortened subtitle, an opaque ID, or a name sharing no meaningful
+word with a known title is undecidable and accepted. Different recognizable
+installments or conflicting years can be rejected. Missing evidence or unavailable
+TMDB titles are accepted. Missing years are allowed; adjacent years are tolerated for local
 release-date differences. Correctly named files can still contain different media,
 and TMDB's alias list can be incomplete: this is not media-content verification.
 
-A rejection does not blacklist the hash, cache it as invalid for other movies, or
-remove an existing movie stub. The unused candidate follows the existing guarded
-release path. Report/off modes add no cleanup. Existing stubs are not retrospectively
+A rejection does not blacklist the hash or cache it as invalid for other movies.
+When no candidate succeeds, the requested IMDb ID gets the existing recheck delay
+(6 hours for a 1080p entry, 48 hours for 4K, or 24 hours without an entry). This
+filename cooldown survives restarts and dead-release flags; switching to report/off
+ignores it. Filename rejection alone does not remove an existing stub. Other
+candidates remain subject to the existing dead-stub reaper and quality rules.
+The unused candidate follows the existing guarded release path. Report/off modes
+add no cleanup. Cancellation stops the sync without treating it as a filename
+contradiction. Existing stubs are not retrospectively
 validated. Raw Library API additions, candidate-label matching, release availability,
 TV validation, audio preference, and size policy are outside this check.
 

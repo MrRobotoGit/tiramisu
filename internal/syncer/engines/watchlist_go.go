@@ -187,6 +187,9 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 		mkvCreated := false
 		tried := make(map[string]bool, len(candidates))
 		for _, candidate := range candidates {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			infoHash, src, ok := fetchRelease(ctx, e.prowlarr, candidate.InfoHash, item.Title, candidate.DownloadURL, e.logger.Printf)
 			if !ok || tried[infoHash] {
 				continue
@@ -199,11 +202,17 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 
 			magnet := releaseMagnetFrom(ctx, e.gostorm, infoHash, item.Title, src, e.logger.Printf)
 			hash, err := e.gostorm.AddTorrent(ctx, magnet, item.Title)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			if err != nil || hash == "" {
 				continue
 			}
 
 			torrentInfo, err := e.gostorm.GetTorrentInfo(ctx, hash, 25)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			if err != nil {
 				_, _ = e.dropTorrent(ctx, hash)
 				continue
@@ -235,7 +244,11 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 				continue
 			}
 
-			if !filenameCheck.allows(ctx, bestFile.Path, candidate.Title, hash) {
+			allowed := filenameCheck.allows(ctx, bestFile.Path, candidate.Title, hash)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if !allowed {
 				_, _ = e.dropTorrent(ctx, hash)
 				continue
 			}

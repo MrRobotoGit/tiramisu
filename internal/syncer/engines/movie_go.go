@@ -281,13 +281,14 @@ func (e *MovieGoEngine) flagDeadTitles(existingIndex map[string]movieFile) {
 		}
 		e.deadTitles[imdbID] = true
 		e.setCache(e.noMKVCache, mf.hash, CacheEntry{Reason: "dead_swarm", TS: time.Now().Unix()})
-		// Every negative cache has to go, not just the recheck one: a title that hit
-		// no_streams (24h) or add_failed (168h) would log "re-searching" and then return
-		// from evaluateTitle without searching anything, for up to a week.
-		delete(e.recheckCache, imdbID)
+		// Clear stale search failures, but preserve the title-scoped filename cooldown.
+		// A dead existing release does not change the identity of rejected candidates.
+		if e.recheckCache[imdbID].Reason != "filename_mismatch" {
+			delete(e.recheckCache, imdbID)
+		}
 		delete(e.noStreamsCache, imdbID)
 		delete(e.addFailCache, imdbID)
-		e.logger.Printf("[MovieSync] Dead release for %s (%s): re-searching", filepath.Base(mf.path), mf.hash[:8])
+		e.logger.Printf("[MovieSync] Dead release for %s (%s): flagged for replacement search", filepath.Base(mf.path), mf.hash[:8])
 	}
 }
 
@@ -615,6 +616,9 @@ func candidateBlocked(stubDead bool, candidateScore, existingScore int) (blocked
 // older than the six-month window - can still be reached, which is the only way the
 // reaper sees an aging library.
 func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releaseDate string, year int, existing movieFile, diskHashes map[string]bool) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	// TTL recheck upgrade-aware: 1080p esistente → 6h (cerca upgrade 4K),
 	// 4K esistente → 48h, nessun file → 24h.
 	recheckTTL := recheckNoFileTTL
@@ -623,6 +627,14 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 			recheckTTL = recheckCacheTTL
 		} else {
 			recheckTTL = recheck1080pTTL
+		}
+	}
+
+	if e.recheckCache[imdbID].Reason == "filename_mismatch" {
+		if e.movieFilenameCheck != "enforce" {
+			delete(e.recheckCache, imdbID)
+		} else if e.isInCache(e.recheckCache, imdbID, recheckTTL) {
+			return false
 		}
 	}
 
@@ -644,6 +656,9 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 	// Get streams
 	e.logger.Printf("[MovieSync] Processing: %s (%s)", title, imdbID)
 	candidates, search, err := e.getMovieStreams(ctx, imdbID, title, year)
+	if ctx.Err() != nil {
+		return false
+	}
 	if err != nil {
 		// A search that never completed says nothing about the title. Caching it would
 		// hide the film for a day over a transient indexer timeout.
@@ -679,13 +694,19 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 	unresolved, resolved := 0, 0
 
 	filenameCheck := movieFilenameValidator{mode: e.movieFilenameCheck, imdb: imdbID, client: e.tmdb, logger: e.logger}
-	filenameRejected := false
+	filenameRejected := make(map[string]bool)
+	resolvedHashes := make(map[string]bool)
+	qualityRejected := false
 
 	// Try candidates
 	for _, c := range candidates {
+		if ctx.Err() != nil {
+			return false
+		}
 		if existingPath != "" {
 			blocked, dropDead := candidateBlocked(e.deadTitles[imdbID], c.QualityScore, existingScore)
 			if dropDead {
+				qualityRejected = true
 				// The stub cannot play, but the bar still applies: no candidate clears
 				// it, so the post-loop drop removes the title instead of downgrading it.
 				continue
@@ -699,6 +720,7 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 		// Cheap hash gates first when the hash is known, so a skipped release costs no
 		// fetch; a hashless one is resolved here, for the release about to be tried.
 		if c.Hash != "" {
+			resolvedHashes[strings.ToLower(c.Hash)] = true
 			resolved++
 			if e.skipMovieHash(c.Hash, tried, diskHashes) {
 				continue
@@ -709,6 +731,7 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 			unresolved++
 			continue
 		}
+		resolvedHashes[strings.ToLower(hash)] = true
 		if c.Hash == "" {
 			resolved++
 		}
@@ -719,6 +742,9 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 
 		magnet := releaseMagnetFrom(ctx, e.gostorm, hash, title, src, e.logger.Printf)
 		hash, confirmed, err := e.gostorm.AddTorrentConfirmed(ctx, magnet, title)
+		if ctx.Err() != nil {
+			return false
+		}
 		if err != nil || hash == "" || !confirmed {
 			// The engine refused the release, or answered without acknowledging it:
 			// either way nothing was learned about the swarm.
@@ -734,6 +760,9 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 		}
 
 		info, err := e.gostorm.GetTorrentInfo(ctx, hash, maxWait)
+		if ctx.Err() != nil {
+			return false
+		}
 		if err != nil {
 			e.setCache(e.noMKVCache, hash, CacheEntry{Reason: "metadata_timeout", TS: time.Now().Unix()})
 			_, _ = e.dropTorrent(ctx, hash)
@@ -752,8 +781,12 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 			return videoFiles[i].Length > videoFiles[j].Length
 		})
 		bestFile := videoFiles[0]
-		if !filenameCheck.allows(ctx, bestFile.Path, c.Title, hash) {
-			filenameRejected = true
+		allowed := filenameCheck.allows(ctx, bestFile.Path, c.Title, hash)
+		if ctx.Err() != nil {
+			return false
+		}
+		if !allowed {
+			filenameRejected[strings.ToLower(hash)] = true
 			_, _ = e.dropTorrent(ctx, hash)
 			continue
 		}
@@ -790,18 +823,25 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 		_, _ = e.dropTorrent(ctx, hash)
 	}
 
-	// A filename contradiction does not prove that the existing release is dead.
-	// Keep it and leave the title eligible for a later retry, without hash bans.
-	if filenameRejected {
+	if ctx.Err() != nil {
 		return false
 	}
-
-	// Every candidate was exhausted without a live one: the stub points at a swarm
-	// that cannot serve it. A live candidate would have returned above through the
-	// ordinary upgrade path.
-	e.dropDeadStub(ctx, imdbID, existing, !addFailed && search.Complete && (unresolved == 0 || resolved > 0), search.HadRaw)
-
-	e.setCache(e.recheckCache, imdbID, CacheEntry{Title: title, Reason: "no_better_stream", TS: time.Now().Unix()})
+	// Rejected filenames are not evidence about the existing release's health.
+	// Other candidates retain the ordinary reaper decision.
+	conclusive := !addFailed && search.Complete && (unresolved == 0 || resolved > 0)
+	reason := "no_better_stream"
+	if len(filenameRejected) > 0 {
+		remaining := 0
+		for hash := range resolvedHashes {
+			if !filenameRejected[hash] {
+				remaining++
+			}
+		}
+		conclusive = !addFailed && search.Complete && (remaining > 0 || (qualityRejected && unresolved == 0))
+		reason = "filename_mismatch"
+	}
+	e.dropDeadStub(ctx, imdbID, existing, conclusive, search.HadRaw)
+	e.setCache(e.recheckCache, imdbID, CacheEntry{Title: title, Reason: reason, TS: time.Now().Unix()})
 	return false
 }
 

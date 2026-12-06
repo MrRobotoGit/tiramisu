@@ -11,25 +11,92 @@ import (
 	"tiramisu/internal/catalog/tmdb"
 )
 
-var reMovieTechnical = regexp.MustCompile(`(?i)\b(?:2160p|1080[pi]|720p|480p|uhd|bluray|blu ray|bdrip|brrip|web dl|webrip|hdtv|remux|x264|x265|h264|h265|hevc)\b`)
-var reMovieEdition = regexp.MustCompile(`(?: (?:extended(?: edition| cut)?|directors cut|director s cut|theatrical(?: cut)?|unrated|uncut|remastered|imax|proper|repack))+$`)
-var reMovieOpaque = regexp.MustCompile(`^(?:[a-f0-9]{12,}|[0-9]+|movie|video|film|main|feature|sample|output|title [0-9]+)$`)
+var reMovieTechnical = regexp.MustCompile(`(?i)\b(?:2160p|1080[pi]|720p|480p|4k|uhd|hdr(?:10)?|dv|10bit|bluray|blu ray|bdrip|brrip|web dl|webrip|hdtv|remux|x264|x265|h264|h265|hevc)\b`)
+var reMovieEdition = regexp.MustCompile(`(?: (?:extended(?: edition| cut)?|directors cut|director s cut|theatrical(?: cut)?|unrated|uncut|remastered|imax|criterion|proper|repack))+$`)
+var reMovieOpaque = regexp.MustCompile(`^(?:tt[0-9]+|[a-f0-9]{12,}|[0-9]+|movie|video|film|main|feature|sample|output|title [0-9]+)$`)
+
+var reMovieGroupPrefix = regexp.MustCompile(`^\s*\[[^\]]+\][\s._-]*`)
+var reMovieSitePrefix = regexp.MustCompile(`(?i)^\s*(?:www\.)?[a-z0-9][a-z0-9.-]*\.[a-z]{2,}\s+-\s*`)
+var reMovieLanguage = regexp.MustCompile(`\b(?:ita|eng|multi|sub|dual|spa|fre|fra|ger|deu|rus|jpn)\b`)
+
+// movieTitleKey recognizes numbered installment spellings without treating a
+// missing subtitle as proof that two films are identical.
+func movieTitleKey(title string) string {
+	words := strings.Fields(title)
+	if len(words) > 1 && (words[0] == "the" || words[0] == "a" || words[0] == "an") {
+		words = words[1:]
+	}
+	var out []string
+	for i := 0; i < len(words); i++ {
+		if words[i] == "part" && i+1 < len(words) {
+			number := words[i+1]
+			switch number {
+			case "one", "i":
+				number = "1"
+			case "two", "ii":
+				number = "2"
+			case "three", "iii":
+				number = "3"
+			case "four", "iv":
+				number = "4"
+			case "five", "v":
+				number = "5"
+			case "six", "vi":
+				number = "6"
+			}
+			if n, err := strconv.Atoi(number); err == nil && n > 0 {
+				out = append(out, number)
+				i++
+				continue
+			}
+		}
+		out = append(out, words[i])
+	}
+	return strings.Join(out, " ")
+}
+
+func movieTitlesRelated(a, b string) bool {
+	for _, word := range strings.Fields(a) {
+		switch word {
+		case "the", "a", "an", "and", "of", "in", "on", "to", "part", "chapter":
+			continue
+		}
+		if _, err := strconv.Atoi(word); err == nil {
+			continue
+		}
+		for _, other := range strings.Fields(b) {
+			if word == other {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // fileMatchesMovie examines only the selected video's basename, never the uploader's
 // enclosing directory. Missing evidence is undecidable, not a mismatch.
 func fileMatchesMovie(filename string, knownTitles []string, year int) (matched, decidable bool) {
 	name := path.Base(strings.ReplaceAll(filename, `\`, "/"))
-	name = normalizeShowTitle(strings.TrimSuffix(name, path.Ext(name)))
+	name = strings.TrimSuffix(name, path.Ext(name))
+	for {
+		trimmed := reMovieSitePrefix.ReplaceAllString(reMovieGroupPrefix.ReplaceAllString(name, ""), "")
+		if trimmed == name {
+			break
+		}
+		name = trimmed
+	}
+	name = normalizeShowTitle(name)
 	var known []string
 	for _, title := range knownTitles {
 		if n := normalizeShowTitle(title); n != "" {
-			known = append(known, n)
+			known = append(known, movieTitleKey(n))
 		}
 	}
 	if len(known) == 0 || name == "" {
 		return true, false
 	}
 	equals := func(s string) bool {
+		s = movieTitleKey(s)
 		for _, k := range known {
 			if squashSpaces(s) == squashSpaces(k) {
 				return true
@@ -59,6 +126,12 @@ func fileMatchesMovie(filename string, knownTitles []string, year int) (matched,
 			break
 		}
 	}
+	if !equals(name) {
+		if loc := reMovieLanguage.FindStringIndex(name); loc != nil && loc[0] > 0 {
+			name = strings.TrimSpace(name[:loc[0]])
+			bounded = true
+		}
+	}
 	name = reMovieEdition.ReplaceAllString(name, "")
 	if name == "" || (!equals(name) && reMovieOpaque.MatchString(name)) {
 		return true, false
@@ -66,14 +139,21 @@ func fileMatchesMovie(filename string, knownTitles []string, year int) (matched,
 	if !bounded && !equals(name) {
 		return true, false
 	}
-	if !equals(name) {
-		return false, true
-	}
 	// Adjacent years can reflect festival versus local theatrical release dates.
-	if year > 0 && fileYear > 0 && (fileYear < year-1 || fileYear > year+1) {
-		return false, true
+	yearConflict := year > 0 && fileYear > 0 && (fileYear < year-1 || fileYear > year+1)
+	if equals(name) {
+		return !yearConflict, true
 	}
-	return true, true
+	key := movieTitleKey(name)
+	related, partial := false, false
+	for _, k := range known {
+		related = related || movieTitlesRelated(key, k)
+		partial = partial || strings.HasPrefix(key, k+" ") || strings.HasPrefix(k, key+" ")
+	}
+	if !related || (partial && !yearConflict) {
+		return true, false
+	}
+	return false, true
 }
 
 // One validator is shared by the candidates for a title. TMDB is read lazily, once,
@@ -88,7 +168,7 @@ type movieFilenameValidator struct {
 }
 
 func (v *movieFilenameValidator) allows(ctx context.Context, filename, release, hash string) bool {
-	if v.mode != "report" && v.mode != "enforce" {
+	if ctx.Err() != nil || (v.mode != "report" && v.mode != "enforce") {
 		return true
 	}
 	if !v.loaded {
@@ -109,8 +189,9 @@ func (v *movieFilenameValidator) allows(ctx context.Context, filename, release, 
 			v.logger.Printf("[MovieMatch] imdb=%s: title metadata unavailable; accepting undecidable filenames", v.imdb)
 		}
 	}
+	// Cancellation is handled by the caller, never as a filename contradiction.
 	if ctx.Err() != nil {
-		return false
+		return true
 	}
 	matched, decidable := fileMatchesMovie(filename, v.titles, v.year)
 	if matched || !decidable {
