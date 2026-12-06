@@ -28,6 +28,8 @@ import (
 
 // MovieGoEngine is the pure Go implementation of movie sync.
 type MovieGoEngine struct {
+	movieFilenameCheck string
+
 	gostorm   *GoStormClient
 	tmdb      *tmdb.Client
 	torrentio *torrentio.Client
@@ -91,6 +93,8 @@ type BlacklistData struct {
 
 // MovieEngineConfig holds config for the movie engine.
 type MovieEngineConfig struct {
+	MovieFilenameCheck string
+
 	GoStormURL      string
 	Torrents        Backend // the engine (stub URLs still use GoStormURL)
 	TMDBAPIKey      string
@@ -172,6 +176,8 @@ func NewMovieGoEngine(cfg MovieEngineConfig) *MovieGoEngine {
 	logger := log.New(io.MultiWriter(os.Stdout, logFile), "[MovieSync] ", log.LstdFlags)
 
 	e := &MovieGoEngine{
+		movieFilenameCheck: cfg.MovieFilenameCheck,
+
 		gostorm:   NewGoStormClient(cfg.Torrents, cfg.GoStormURL),
 		tmdb:      tmdb.NewClient(cfg.TMDBAPIKey),
 		torrentio: torrentio.NewClient(cfg.TorrentioURL, torrentioOptions),
@@ -672,6 +678,9 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 	// never resolves must not keep the reaper off for good.
 	unresolved, resolved := 0, 0
 
+	filenameCheck := movieFilenameValidator{mode: e.movieFilenameCheck, imdb: imdbID, client: e.tmdb, logger: e.logger}
+	filenameRejected := false
+
 	// Try candidates
 	for _, c := range candidates {
 		if existingPath != "" {
@@ -743,6 +752,11 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 			return videoFiles[i].Length > videoFiles[j].Length
 		})
 		bestFile := videoFiles[0]
+		if !filenameCheck.allows(ctx, bestFile.Path, c.Title, hash) {
+			filenameRejected = true
+			_, _ = e.dropTorrent(ctx, hash)
+			continue
+		}
 
 		filename := e.buildMovieFilename(title, releaseDate, c)
 		mkvPath := filepath.Join(e.moviesDir, filename)
@@ -774,6 +788,12 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 		}
 
 		_, _ = e.dropTorrent(ctx, hash)
+	}
+
+	// A filename contradiction does not prove that the existing release is dead.
+	// Keep it and leave the title eligible for a later retry, without hash bans.
+	if filenameRejected {
+		return false
 	}
 
 	// Every candidate was exhausted without a live one: the stub points at a swarm

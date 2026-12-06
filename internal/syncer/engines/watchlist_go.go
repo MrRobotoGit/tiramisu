@@ -29,6 +29,8 @@ import (
 
 // WatchlistGoEngine is the pure Go implementation of watchlist sync.
 type WatchlistGoEngine struct {
+	movieFilenameCheck string
+
 	gostorm    *GoStormClient
 	tmdb       *tmdb.Client
 	torrentio  *torrentio.Client
@@ -53,6 +55,8 @@ type WatchlistGoEngine struct {
 
 // WatchlistConfig holds all config needed for the engine.
 type WatchlistConfig struct {
+	MovieFilenameCheck string
+
 	// DB is the state DB the audio ownership guard consults before dropping a
 	// torrent. Optional: nil means no audio is configured.
 	DB              *metadb.DB
@@ -85,6 +89,8 @@ func NewWatchlistGoEngine(cfg WatchlistConfig) *WatchlistGoEngine {
 	logger := log.New(io.MultiWriter(os.Stdout, logFile), "[WatchlistSync] ", log.LstdFlags)
 
 	e := &WatchlistGoEngine{
+		movieFilenameCheck: cfg.MovieFilenameCheck,
+
 		gostorm:    NewGoStormClient(cfg.Torrents, cfg.GoStormURL),
 		tmdb:       tmdb.NewClient(cfg.TMDBAPIKey),
 		torrentio:  torrentio.NewClient(cfg.TorrentioURL, "sort=qualitysize|qualityfilter=480p,720p,scr,cam"),
@@ -177,6 +183,7 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 			continue
 		}
 
+		filenameCheck := movieFilenameValidator{mode: e.movieFilenameCheck, imdb: item.IMDBID, client: e.tmdb, logger: e.logger}
 		mkvCreated := false
 		tried := make(map[string]bool, len(candidates))
 		for _, candidate := range candidates {
@@ -224,6 +231,11 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 				}
 			}
 			if bestFile == nil {
+				_, _ = e.dropTorrent(ctx, hash)
+				continue
+			}
+
+			if !filenameCheck.allows(ctx, bestFile.Path, candidate.Title, hash) {
 				_, _ = e.dropTorrent(ctx, hash)
 				continue
 			}
