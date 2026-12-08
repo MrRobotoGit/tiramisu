@@ -61,12 +61,13 @@ func legacyLoadConfig() Config {
 
 		MusicDiscovery: DefaultMusicDiscovery(),
 
-		TorrentioURL:     "https://torrentio.strem.fun",
-		GoStormBaseURL:   "http://127.0.0.1:8090",
-		ProxyListenPort:  8080,
-		MetricsPort:      9080,
-		BlockListEnabled: false,
-		StallNotice:      true,
+		TorrentioURL:       "https://torrentio.strem.fun",
+		GoStormBaseURL:     "http://127.0.0.1:8090",
+		ProxyListenPort:    8080,
+		MetricsPort:        9080,
+		BlockListEnabled:   false,
+		StallNotice:        true,
+		MovieFilenameCheck: "enforce",
 
 		EnableTelemetry: true,
 		TelemetryURL:    "https://telemetry.gostream.workers.dev",

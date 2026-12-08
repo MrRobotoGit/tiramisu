@@ -389,7 +389,7 @@ type Config struct {
 	// --- Quality Scoring ---
 	QualityScoringConfig QualityScoringConfig `json:"quality_scoring"`
 
-	// MovieFilenameCheck: "off" (also empty/unknown), "report", or "enforce".
+	// MovieFilenameCheck: "enforce" (default), "report", or "off" (also unknown values).
 	MovieFilenameCheck string `json:"movie_filename_check,omitempty"`
 
 	// --- Language Matching ---
@@ -504,12 +504,13 @@ func defaults() Config {
 
 		MusicDiscovery: DefaultMusicDiscovery(),
 
-		TorrentioURL:     "https://torrentio.strem.fun",
-		GoStormBaseURL:   "http://127.0.0.1:8090",
-		ProxyListenPort:  8080,
-		MetricsPort:      9080,
-		BlockListEnabled: false,
-		StallNotice:      true,
+		TorrentioURL:       "https://torrentio.strem.fun",
+		GoStormBaseURL:     "http://127.0.0.1:8090",
+		ProxyListenPort:    8080,
+		MetricsPort:        9080,
+		BlockListEnabled:   false,
+		StallNotice:        true,
+		MovieFilenameCheck: "enforce",
 
 		EnableTelemetry: true,
 		TelemetryURL:    "https://telemetry.gostream.workers.dev",

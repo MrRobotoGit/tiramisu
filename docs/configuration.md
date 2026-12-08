@@ -192,15 +192,15 @@ no dedicated Control Panel field.
 
 ```json
 {
-  "movie_filename_check": "report"
+  "movie_filename_check": "enforce"
 }
 ```
 
-- Omitted, empty, or `"off"`: existing behavior, with no extra TMDB requests.
+- Omitted or `"enforce"` (default): skip a contradictory candidate and try the next
+  scored release.
 - `"report"`: log clear contradictions with `[MovieMatch]`, including the IMDb ID,
   hash, selected filename and candidate release label; keep the existing selection.
-- `"enforce"`: skip a contradictory candidate and try the next scored release.
-  Start with report mode and review real release names before enabling this.
+- `"off"`: no filename check and no extra TMDB requests.
 - Unrecognized values disable the check, rather than enabling rejection accidentally.
 
 The requested IMDb ID resolves the TMDB title, original title, alternative titles,

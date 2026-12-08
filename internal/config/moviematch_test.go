@@ -6,13 +6,13 @@ import (
 )
 
 func TestMovieFilenameCheckConfiguration(t *testing.T) {
-	for _, mode := range []string{"", "off", "report", "enforce", "unexpected"} {
+	for _, mode := range []string{"off", "report", "enforce", "unexpected"} {
 		c, err := Resolve([]byte(`{}`), Env{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.MovieFilenameCheck != "" {
-			t.Fatal("legacy default changed")
+		if c.MovieFilenameCheck != "enforce" {
+			t.Fatal("default must be enforce")
 		}
 		body, _ := json.Marshal(map[string]string{"movie_filename_check": mode})
 		next, err := c.Patch(body)
@@ -27,7 +27,7 @@ func TestMovieFilenameCheckConfiguration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if mode != "" && !NeedsRestart(Diff([]byte(`{}`), doc)) {
+		if mode != "enforce" && !NeedsRestart(Diff([]byte(`{}`), doc)) {
 			t.Fatal("policy change must require restart")
 		}
 		if loaded.MovieFilenameCheck != mode {
