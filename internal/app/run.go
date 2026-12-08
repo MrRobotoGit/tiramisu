@@ -680,6 +680,8 @@ func Run(version string) {
 
 		syncers := map[string]scheduler.Syncer{
 			"movies": engines.NewMoviesSyncer(engines.MoviesSyncerConfig{
+				MovieFilenameCheck: gc().MovieFilenameCheck,
+
 				GoStormURL:      gc().GoStormBaseURL,
 				Torrents:        engines.EngineBackend(eng),
 				TMDBAPIKey:      gc().TMDBAPIKey,
@@ -736,6 +738,8 @@ func Run(version string) {
 				Discovery:    gc().MusicDiscovery,
 			}),
 			"watchlist": engines.NewWatchlistSyncer(engines.WatchlistSyncerConfig{
+				MovieFilenameCheck: gc().MovieFilenameCheck,
+
 				GoStormURL:      gc().GoStormBaseURL,
 				Torrents:        engines.EngineBackend(eng),
 				DB:              stateDB,

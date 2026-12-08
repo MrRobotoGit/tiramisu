@@ -389,6 +389,9 @@ type Config struct {
 	// --- Quality Scoring ---
 	QualityScoringConfig QualityScoringConfig `json:"quality_scoring"`
 
+	// MovieFilenameCheck: "off" (also empty/unknown), "report", or "enforce".
+	MovieFilenameCheck string `json:"movie_filename_check,omitempty"`
+
 	// --- Language Matching ---
 	Language LanguageConfig `json:"language"`
 

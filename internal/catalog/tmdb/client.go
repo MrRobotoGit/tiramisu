@@ -217,6 +217,26 @@ func (c *Client) TVDetails(ctx context.Context, tmdbID int) (*TVDetail, error) {
 	return &detail, nil
 }
 
+// MovieAlternativeTitles returns the aliases used for movie filename validation.
+func (c *Client) MovieAlternativeTitles(ctx context.Context, tmdbID int) ([]string, error) {
+	var payload struct {
+		Titles []struct {
+			Title string `json:"title"`
+		} `json:"titles"`
+	}
+	u := fmt.Sprintf("%s/movie/%d/alternative_titles?api_key=%s", baseURL, tmdbID, url.QueryEscape(c.apiKey))
+	if err := c.getJSON(ctx, u, 1<<20, &payload); err != nil {
+		return nil, err
+	}
+	var titles []string
+	for _, t := range payload.Titles {
+		if t.Title != "" {
+			titles = append(titles, t.Title)
+		}
+	}
+	return titles, nil
+}
+
 // TVAlternativeTitles returns the titles a show is also released under. Release
 // names often use the local title ("L'amica geniale" for "My Brilliant Friend")
 // or the source novel ("Wool" for "Silo"), so matching on Name alone rejects
