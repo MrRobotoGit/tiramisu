@@ -694,9 +694,7 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 	unresolved, resolved := 0, 0
 
 	filenameCheck := movieFilenameValidator{mode: e.movieFilenameCheck, imdb: imdbID, client: e.tmdb, logger: e.logger}
-	filenameRejected := make(map[string]bool)
-	resolvedHashes := make(map[string]bool)
-	qualityRejected := false
+	filenameRejected := false
 
 	// Try candidates
 	for _, c := range candidates {
@@ -706,7 +704,6 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 		if existingPath != "" {
 			blocked, dropDead := candidateBlocked(e.deadTitles[imdbID], c.QualityScore, existingScore)
 			if dropDead {
-				qualityRejected = true
 				// The stub cannot play, but the bar still applies: no candidate clears
 				// it, so the post-loop drop removes the title instead of downgrading it.
 				continue
@@ -720,7 +717,6 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 		// Cheap hash gates first when the hash is known, so a skipped release costs no
 		// fetch; a hashless one is resolved here, for the release about to be tried.
 		if c.Hash != "" {
-			resolvedHashes[strings.ToLower(c.Hash)] = true
 			resolved++
 			if e.skipMovieHash(c.Hash, tried, diskHashes) {
 				continue
@@ -731,7 +727,6 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 			unresolved++
 			continue
 		}
-		resolvedHashes[strings.ToLower(hash)] = true
 		if c.Hash == "" {
 			resolved++
 		}
@@ -786,7 +781,7 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 			return false
 		}
 		if !allowed {
-			filenameRejected[strings.ToLower(hash)] = true
+			filenameRejected = true
 			_, _ = e.dropTorrent(ctx, hash)
 			continue
 		}
@@ -826,18 +821,11 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 	if ctx.Err() != nil {
 		return false
 	}
-	// Rejected filenames are not evidence about the existing release's health.
-	// Other candidates retain the ordinary reaper decision.
+	// Filename rejection exhausts a resolved candidate; the existing dead-stub
+	// reaper still requires a complete search without engine add failures.
 	conclusive := !addFailed && search.Complete && (unresolved == 0 || resolved > 0)
 	reason := "no_better_stream"
-	if len(filenameRejected) > 0 {
-		remaining := 0
-		for hash := range resolvedHashes {
-			if !filenameRejected[hash] {
-				remaining++
-			}
-		}
-		conclusive = !addFailed && search.Complete && (remaining > 0 || (qualityRejected && unresolved == 0))
+	if filenameRejected {
 		reason = "filename_mismatch"
 	}
 	e.dropDeadStub(ctx, imdbID, existing, conclusive, search.HadRaw)

@@ -224,8 +224,11 @@ A rejection does not blacklist the hash or cache it as invalid for other movies.
 When no candidate succeeds, the requested IMDb ID gets the existing recheck delay
 (6 hours for a 1080p entry, 48 hours for 4K, or 24 hours without an entry). This
 filename cooldown survives restarts and dead-release flags; switching to report/off
-ignores it. Filename rejection alone does not remove an existing stub. Other
-candidates remain subject to the existing dead-stub reaper and quality rules.
+ignores it. Filename rejection does not mark an existing stub dead. If the stub
+was already flagged dead, a complete search with no usable replacement can remove
+it under the existing reaper rules, even when every candidate fails the filename
+check. Incomplete searches, engine add failures, and cancellation still prevent
+reaping. Live stubs remain protected.
 The unused candidate follows the existing guarded release path. Report/off modes
 add no cleanup. Cancellation stops the sync without treating it as a filename
 contradiction. Existing stubs are not retrospectively

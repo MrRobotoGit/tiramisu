@@ -15,6 +15,7 @@ import (
 
 	"tiramisu/internal/config"
 	"tiramisu/internal/metadb"
+	"tiramisu/internal/prowlarr"
 )
 
 // These filenames are the public review examples, not private library records.
@@ -74,11 +75,13 @@ func TestMovieFilenameConservativeContradictions(t *testing.T) {
 
 func TestMovieFilenameRecheckAndReaper(t *testing.T) {
 	for _, tc := range []struct {
-		name                                        string
-		second, dead, addFail, cached, belowQuality bool
-		removeOld                                   bool
+		name                                                    string
+		second, dead, addFail, cached, belowQuality, incomplete bool
+		removeOld                                               bool
 	}{
-		{name: "only mismatches keep dead stub", dead: true},
+		{name: "only mismatches permit reaping dead stub", dead: true, removeOld: true},
+		{name: "only mismatches keep live stub"},
+		{name: "incomplete search keeps dead stub", dead: true, incomplete: true},
 		{name: "other dead candidate permits reaping", second: true, dead: true, removeOld: true},
 		{name: "cached dead candidate permits reaping", second: true, dead: true, cached: true, removeOld: true},
 		{name: "other candidate below quality bar permits reaping", second: true, dead: true, belowQuality: true, removeOld: true},
@@ -102,6 +105,10 @@ func TestMovieFilenameRecheckAndReaper(t *testing.T) {
 			}
 			e := NewMovieGoEngine(MovieEngineConfig{Torrents: b, GoStormURL: "http://test", TorrentioURL: f.url, MoviesDir: dir, StateDir: t.TempDir(), LogsDir: t.TempDir(), Weights: config.DefaultMovieWeights(), MovieFilenameCheck: "enforce"})
 			e.deadTitles["tt0000001"] = tc.dead
+			if tc.incomplete {
+				// The fixture returns 404 for Prowlarr requests, while Torrentio succeeds.
+				e.prowlarr = prowlarr.NewClient(prowlarr.ConfigProwlarr{Enabled: true, URL: f.url})
+			}
 			if tc.cached {
 				e.noMKVCache[movieMatchFallbackHash] = CacheEntry{Reason: "dead_swarm", TS: time.Now().Unix()}
 			}

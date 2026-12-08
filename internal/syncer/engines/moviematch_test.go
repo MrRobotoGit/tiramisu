@@ -245,7 +245,7 @@ func TestWatchlistUsesMovieFilenameGate(t *testing.T) {
 	}
 }
 
-func TestMovieMismatchKeepsExistingDeadStub(t *testing.T) {
+func TestMovieMismatchReapsExistingDeadStub(t *testing.T) {
 	f := newMovieMatchFixture(t, 200, 200, false)
 	b := &movieMatchBackend{files: map[string][]FileStat{movieMatchHash: {{ID: 1, Path: "Aridia Part One (2021).mkv", Length: 12 << 30}}}}
 	dir := t.TempDir()
@@ -256,10 +256,13 @@ func TestMovieMismatchKeepsExistingDeadStub(t *testing.T) {
 	e := NewMovieGoEngine(MovieEngineConfig{Torrents: b, GoStormURL: "http://test", TorrentioURL: f.url, MoviesDir: dir, StateDir: t.TempDir(), LogsDir: t.TempDir(), Weights: config.DefaultMovieWeights(), MovieFilenameCheck: "enforce"})
 	e.deadTitles["tt0000001"] = true
 	e.evaluateTitle(context.Background(), "tt0000001", "Aridia: Part Three", "2026-12-18", 2026, movieFile{path: old, hash: movieMatchFallbackHash}, map[string]bool{})
-	if data, err := os.ReadFile(old); err != nil || string(data) != "existing" {
-		t.Fatalf("existing stub changed: %s %v", data, err)
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("dead stub was not removed: %v", err)
 	}
-	if len(b.removed) != 1 || b.removed[0] != movieMatchHash {
+	if e.deadTitles["tt0000001"] {
+		t.Fatal("removed stub still flagged dead")
+	}
+	if len(b.removed) != 2 || b.removed[0] != movieMatchHash || b.removed[1] != movieMatchFallbackHash {
 		t.Fatalf("removed=%v", b.removed)
 	}
 	if e.recheckCache["tt0000001"].Reason != "filename_mismatch" {
