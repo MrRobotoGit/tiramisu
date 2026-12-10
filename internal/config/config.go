@@ -392,6 +392,9 @@ type Config struct {
 	// MovieFilenameCheck: "enforce" (default), "report", or "off" (also unknown values).
 	MovieFilenameCheck string `json:"movie_filename_check,omitempty"`
 
+	// MovieRequireHomeRelease defers movie sync until a digital/physical release date has passed.
+	MovieRequireHomeRelease bool `json:"movie_require_home_release,omitempty"`
+
 	// --- Language Matching ---
 	Language LanguageConfig `json:"language"`
 

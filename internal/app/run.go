@@ -680,6 +680,8 @@ func Run(version string) {
 
 		syncers := map[string]scheduler.Syncer{
 			"movies": engines.NewMoviesSyncer(engines.MoviesSyncerConfig{
+				MovieRequireHomeRelease: gc().MovieRequireHomeRelease,
+
 				MovieFilenameCheck: gc().MovieFilenameCheck,
 				GoStormURL:         gc().GoStormBaseURL,
 				Torrents:           engines.EngineBackend(eng),
@@ -737,6 +739,8 @@ func Run(version string) {
 				Discovery:    gc().MusicDiscovery,
 			}),
 			"watchlist": engines.NewWatchlistSyncer(engines.WatchlistSyncerConfig{
+				MovieRequireHomeRelease: gc().MovieRequireHomeRelease,
+
 				MovieFilenameCheck: gc().MovieFilenameCheck,
 				GoStormURL:         gc().GoStormBaseURL,
 				Torrents:           engines.EngineBackend(eng),

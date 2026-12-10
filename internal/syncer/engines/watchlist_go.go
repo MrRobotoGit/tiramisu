@@ -29,7 +29,8 @@ import (
 
 // WatchlistGoEngine is the pure Go implementation of watchlist sync.
 type WatchlistGoEngine struct {
-	movieFilenameCheck string
+	movieRequireHomeRelease bool
+	movieFilenameCheck      string
 
 	gostorm    *GoStormClient
 	tmdb       *tmdb.Client
@@ -55,7 +56,8 @@ type WatchlistGoEngine struct {
 
 // WatchlistConfig holds all config needed for the engine.
 type WatchlistConfig struct {
-	MovieFilenameCheck string
+	MovieRequireHomeRelease bool
+	MovieFilenameCheck      string
 
 	// DB is the state DB the audio ownership guard consults before dropping a
 	// torrent. Optional: nil means no audio is configured.
@@ -89,7 +91,8 @@ func NewWatchlistGoEngine(cfg WatchlistConfig) *WatchlistGoEngine {
 	logger := log.New(io.MultiWriter(os.Stdout, logFile), "[WatchlistSync] ", log.LstdFlags)
 
 	e := &WatchlistGoEngine{
-		movieFilenameCheck: cfg.MovieFilenameCheck,
+		movieRequireHomeRelease: cfg.MovieRequireHomeRelease,
+		movieFilenameCheck:      cfg.MovieFilenameCheck,
 
 		gostorm:    NewGoStormClient(cfg.Torrents, cfg.GoStormURL),
 		tmdb:       tmdb.NewClient(cfg.TMDBAPIKey),
@@ -166,6 +169,14 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 		}
 		if blacklist.blocksMovieTitle(item.Title) {
 			e.logger.Printf("[WatchlistSync] %s: title blacklisted, skipped", item.Title)
+			skipped++
+			continue
+		}
+
+		if !movieHomeReleaseAllowed(ctx, e.movieRequireHomeRelease, item.IMDBID, e.tmdb, e.logger) {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			skipped++
 			continue
 		}
