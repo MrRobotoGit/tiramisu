@@ -237,14 +237,14 @@ TV validation, audio preference, and size policy are outside this check.
 
 ### Movie release availability
 
-`movie_require_home_release` defaults to `false`. When enabled, movie and movie
+`movie_require_home_release` defaults to `true`. When enabled, movie and movie
 watchlist syncs require a digital or physical release date that has already passed
-before searching indexers or adding torrents. Set it through the configuration API
+before searching indexers or adding torrents. Turn it off through the configuration API
 or configuration import and restart; there is no dedicated Control Panel field.
 
 ```json
 {
-  "movie_require_home_release": true
+  "movie_require_home_release": false
 }
 ```
 
@@ -262,7 +262,7 @@ They are retried on the next eligible search, so updated dates or recovered meta
 can allow the movie later. Once availability is confirmed, existing selection,
 filename validation, and dead-release cleanup rules apply normally.
 
-Disabled adds no availability requests and preserves existing behavior. Enabled
+Set it to `false` to turn the check off: no availability requests are made. Enabled
 adds up to two TMDB lookups per eligible title evaluation, before the candidate
 search. This is independent of `movie_filename_check`; no persistent availability
 cache is added. Raw Library API/MCP additions and TV sync are outside this policy.

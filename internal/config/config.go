@@ -392,8 +392,8 @@ type Config struct {
 	// MovieFilenameCheck: "enforce" (default), "report", or "off" (also unknown values).
 	MovieFilenameCheck string `json:"movie_filename_check,omitempty"`
 
-	// MovieRequireHomeRelease defers movie sync until a digital/physical release date has passed.
-	MovieRequireHomeRelease bool `json:"movie_require_home_release,omitempty"`
+	// MovieRequireHomeRelease defers movie sync until a digital/physical release date has passed. On by default.
+	MovieRequireHomeRelease bool `json:"movie_require_home_release"`
 
 	// --- Language Matching ---
 	Language LanguageConfig `json:"language"`
@@ -514,6 +514,8 @@ func defaults() Config {
 		BlockListEnabled:   false,
 		StallNotice:        true,
 		MovieFilenameCheck: "enforce",
+
+		MovieRequireHomeRelease: true,
 
 		EnableTelemetry: true,
 		TelemetryURL:    "https://telemetry.gostream.workers.dev",

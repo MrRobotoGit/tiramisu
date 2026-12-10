@@ -48,6 +48,8 @@ Features removed from the codebase stay removed unless a maintainer asked for th
 
 Every PR premise is verified against the actual repository code, not only against the file it modifies. Reviewers will check defaults for behavioral impact, test coverage on semantic changes, and alignment with the project's philosophy.
 
+**Ship it live.** A new behavior is on by default, with a setting to turn it off. A feature that is merged but switched off does nothing for anyone and never gets tested: if it is not ready to run by default, it is not ready to merge.
+
 - **Reproduce before you fix.** State the observed behavior, the expected behavior, and how you reproduced both.
 - **Go tests are part of the change.** Behavioral changes and bug fixes come with `*_test.go` coverage: a test that fails without the patch and passes with it. PRs without tests will be asked to add them. The tests of the infrastructure packages (`internal/config`, `auth`, `webtls`, `blocklist`, `webhook`, `autoremove`, `racache`) are in the repository and run in CI; the engine and streaming tests are kept private and run before every merge.
 - **Numbers, not adjectives.** "Faster", "cleaner", "more robust" are not evidence. Show before/after measurements.

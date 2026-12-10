@@ -69,6 +69,8 @@ func legacyLoadConfig() Config {
 		StallNotice:        true,
 		MovieFilenameCheck: "enforce",
 
+		MovieRequireHomeRelease: true,
+
 		EnableTelemetry: true,
 		TelemetryURL:    "https://telemetry.gostream.workers.dev",
 

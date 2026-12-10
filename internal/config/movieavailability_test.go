@@ -9,10 +9,10 @@ func TestMovieRequireHomeReleaseConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.MovieRequireHomeRelease {
-		t.Fatal("availability requirement must default to off")
+	if !c.MovieRequireHomeRelease {
+		t.Fatal("availability requirement must default to on")
 	}
-	for _, enabled := range []bool{true, false} {
+	for _, enabled := range []bool{false, true} {
 		before, err := Document(c)
 		if err != nil {
 			t.Fatal(err)
