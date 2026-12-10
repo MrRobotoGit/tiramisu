@@ -20,7 +20,8 @@ type MoviesSyncer struct {
 
 // MoviesSyncerConfig holds config for the Go movie engine.
 type MoviesSyncerConfig struct {
-	MovieFilenameCheck string
+	MovieRequireHomeRelease bool
+	MovieFilenameCheck      string
 
 	GoStormURL      string
 	Torrents        Backend // the engine (stub URLs still use GoStormURL)
@@ -67,7 +68,8 @@ func NewMoviesSyncer(cfg MoviesSyncerConfig) *MoviesSyncer {
 	}
 
 	engineCfg := MovieEngineConfig{
-		MovieFilenameCheck: cfg.MovieFilenameCheck,
+		MovieRequireHomeRelease: cfg.MovieRequireHomeRelease,
+		MovieFilenameCheck:      cfg.MovieFilenameCheck,
 
 		GoStormURL:      cfg.GoStormURL,
 		Torrents:        cfg.Torrents,

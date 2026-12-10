@@ -28,7 +28,8 @@ import (
 
 // MovieGoEngine is the pure Go implementation of movie sync.
 type MovieGoEngine struct {
-	movieFilenameCheck string
+	movieRequireHomeRelease bool
+	movieFilenameCheck      string
 
 	gostorm   *GoStormClient
 	tmdb      *tmdb.Client
@@ -93,7 +94,8 @@ type BlacklistData struct {
 
 // MovieEngineConfig holds config for the movie engine.
 type MovieEngineConfig struct {
-	MovieFilenameCheck string
+	MovieRequireHomeRelease bool
+	MovieFilenameCheck      string
 
 	GoStormURL      string
 	Torrents        Backend // the engine (stub URLs still use GoStormURL)
@@ -176,7 +178,8 @@ func NewMovieGoEngine(cfg MovieEngineConfig) *MovieGoEngine {
 	logger := log.New(io.MultiWriter(os.Stdout, logFile), "[MovieSync] ", log.LstdFlags)
 
 	e := &MovieGoEngine{
-		movieFilenameCheck: cfg.MovieFilenameCheck,
+		movieRequireHomeRelease: cfg.MovieRequireHomeRelease,
+		movieFilenameCheck:      cfg.MovieFilenameCheck,
 
 		gostorm:   NewGoStormClient(cfg.Torrents, cfg.GoStormURL),
 		tmdb:      tmdb.NewClient(cfg.TMDBAPIKey),
@@ -651,6 +654,10 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 		if e.isInCache(e.addFailCache, imdbID, addFailCacheTTL) {
 			return false
 		}
+	}
+
+	if !movieHomeReleaseAllowed(ctx, e.movieRequireHomeRelease, imdbID, e.tmdb, e.logger) {
+		return false
 	}
 
 	// Get streams

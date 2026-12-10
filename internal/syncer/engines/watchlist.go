@@ -19,7 +19,8 @@ type WatchlistSyncer struct {
 
 // WatchlistSyncerConfig holds config for the Go watchlist engine.
 type WatchlistSyncerConfig struct {
-	MovieFilenameCheck string
+	MovieRequireHomeRelease bool
+	MovieFilenameCheck      string
 
 	DB              *metadb.DB
 	AudioRegistry   library.AudioRegistry
@@ -54,7 +55,8 @@ func NewWatchlistSyncer(cfg WatchlistSyncerConfig) *WatchlistSyncer {
 	}
 
 	engineCfg := WatchlistConfig{
-		MovieFilenameCheck: cfg.MovieFilenameCheck,
+		MovieRequireHomeRelease: cfg.MovieRequireHomeRelease,
+		MovieFilenameCheck:      cfg.MovieFilenameCheck,
 
 		GoStormURL:      cfg.GoStormURL,
 		Torrents:        cfg.Torrents,

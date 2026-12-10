@@ -235,6 +235,40 @@ contradiction. Existing stubs are not retrospectively
 validated. Raw Library API additions, candidate-label matching, release availability,
 TV validation, audio preference, and size policy are outside this check.
 
+### Movie release availability
+
+`movie_require_home_release` defaults to `false`. When enabled, movie and movie
+watchlist syncs require a digital or physical release date that has already passed
+before searching indexers or adding torrents. Set it through the configuration API
+or configuration import and restart; there is no dedicated Control Panel field.
+
+```json
+{
+  "movie_require_home_release": true
+}
+```
+
+The requested IMDb ID resolves to a single TMDB movie. Its
+[`release_dates`](https://developer.themoviedb.org/reference/movie-release-dates)
+entries qualify only for digital (type 4) or physical (type 5) releases. A qualifying
+release in any country is sufficient; theatrical/premiere and TV dates do not count.
+Timestamps are compared with the current instant, respecting their timezone;
+date-only values mean midnight UTC. Future, missing, or malformed dates do not qualify.
+
+Missing or ambiguous movie identity and failed TMDB requests defer the title for
+this sync. Availability deferrals do not create negative search caches, blacklist
+torrents, or remove existing entries, including entries already flagged dead.
+They are retried on the next eligible search, so updated dates or recovered metadata
+can allow the movie later. Once availability is confirmed, existing selection,
+filename validation, and dead-release cleanup rules apply normally.
+
+Disabled adds no availability requests and preserves existing behavior. Enabled
+adds up to two TMDB lookups per eligible title evaluation, before the candidate
+search. This is independent of `movie_filename_check`; no persistent availability
+cache is added. Raw Library API/MCP additions and TV sync are outside this policy.
+A reported release date is metadata, not proof that a particular torrent is genuine
+or available in the user's country.
+
 ### Language
 
 Release-name language signals, used by the scoring and by the rejection gates:
