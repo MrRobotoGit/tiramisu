@@ -12,8 +12,8 @@ func TestMovieReleaseTitleCheckConfiguration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c.MovieReleaseTitleCheck != "report" {
-				t.Fatal("default must be report")
+			if c.MovieReleaseTitleCheck != "enforce" {
+				t.Fatal("default must be enforce")
 			}
 			before, err := Document(c)
 			if err != nil {
@@ -28,7 +28,7 @@ func TestMovieReleaseTitleCheckConfiguration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode != "report" && !NeedsRestart(Diff(before, doc)) {
+			if mode != "enforce" && !NeedsRestart(Diff(before, doc)) {
 				t.Fatal("policy change must require restart")
 			}
 			loaded, err := Resolve(doc, Env{})

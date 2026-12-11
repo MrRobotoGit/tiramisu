@@ -189,9 +189,10 @@ once and then let you fine-tune single fields:
 watchlist syncs before adding the candidate to the torrent engine. It takes effect
 after restart and is configurable through the existing configuration API/import.
 
-- Omitted or `"report"` (default): log clear contradictions without changing candidate
-  selection, scoring, or cleanup behavior.
-- `"enforce"`: skip a contradictory release and try the next scored candidate.
+- Omitted or `"enforce"` (default): skip a contradictory release and try the next
+  scored candidate.
+- `"report"`: log clear contradictions without changing candidate selection, scoring,
+  or cleanup behavior.
 - `"off"`, empty, or unknown values: disable the release-title check.
 
 Both release and selected-file checks use the same matcher, including title/alias

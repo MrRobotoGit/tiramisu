@@ -28,7 +28,7 @@ func TestMovieReleaseTitleBeforeAdd(t *testing.T) {
 		fallback, metadataFailure, filenameCheck bool
 		wantAdded                                []string
 	}{
-		{"default report", "default", false, false, false, []string{movieMatchHash}},
+		{"default enforce", "default", false, false, false, nil},
 		{"report retains candidate", "report", false, false, false, []string{movieMatchHash}},
 		{"off", "off", false, false, false, []string{movieMatchHash}},
 		{"unknown mode", "typo", false, false, false, []string{movieMatchHash}},

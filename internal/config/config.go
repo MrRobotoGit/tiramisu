@@ -396,7 +396,7 @@ type Config struct {
 	// MovieFilenameCheck: "enforce" (default), "report", or "off" (also unknown values).
 	MovieFilenameCheck string `json:"movie_filename_check,omitempty"`
 
-	// MovieReleaseTitleCheck: "report" (default), "enforce", or "off" (also empty/unknown).
+	// MovieReleaseTitleCheck: "enforce" (default), "report", or "off" (also empty/unknown).
 	MovieReleaseTitleCheck string `json:"movie_release_title_check"`
 
 	// MovieRequireHomeRelease defers movie sync until a digital/physical release date has passed. On by default.
@@ -523,7 +523,7 @@ func defaults() Config {
 		BonjourEnabled:     true,
 		MovieFilenameCheck: "enforce",
 
-		MovieReleaseTitleCheck:  "report",
+		MovieReleaseTitleCheck:  "enforce",
 		MovieRequireHomeRelease: true,
 
 		EnableTelemetry: true,
