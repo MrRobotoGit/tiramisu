@@ -70,6 +70,7 @@ func legacyLoadConfig() Config {
 		BonjourEnabled:     true,
 		MovieFilenameCheck: "enforce",
 
+		MovieReleaseTitleCheck:  "report",
 		MovieRequireHomeRelease: true,
 
 		EnableTelemetry: true,

@@ -28,6 +28,7 @@ import (
 
 // MovieGoEngine is the pure Go implementation of movie sync.
 type MovieGoEngine struct {
+	movieReleaseTitleCheck  string
 	movieRequireHomeRelease bool
 	movieFilenameCheck      string
 
@@ -94,6 +95,7 @@ type BlacklistData struct {
 
 // MovieEngineConfig holds config for the movie engine.
 type MovieEngineConfig struct {
+	MovieReleaseTitleCheck  string
 	MovieRequireHomeRelease bool
 	MovieFilenameCheck      string
 
@@ -178,6 +180,7 @@ func NewMovieGoEngine(cfg MovieEngineConfig) *MovieGoEngine {
 	logger := log.New(io.MultiWriter(os.Stdout, logFile), "[MovieSync] ", log.LstdFlags)
 
 	e := &MovieGoEngine{
+		movieReleaseTitleCheck:  cfg.MovieReleaseTitleCheck,
 		movieRequireHomeRelease: cfg.MovieRequireHomeRelease,
 		movieFilenameCheck:      cfg.MovieFilenameCheck,
 
@@ -284,9 +287,9 @@ func (e *MovieGoEngine) flagDeadTitles(existingIndex map[string]movieFile) {
 		}
 		e.deadTitles[imdbID] = true
 		e.setCache(e.noMKVCache, mf.hash, CacheEntry{Reason: "dead_swarm", TS: time.Now().Unix()})
-		// Clear stale search failures, but preserve the title-scoped filename cooldown.
+		// Clear stale search failures, but preserve title-scoped name-check cooldowns.
 		// A dead existing release does not change the identity of rejected candidates.
-		if e.recheckCache[imdbID].Reason != "filename_mismatch" {
+		if reason := e.recheckCache[imdbID].Reason; reason != "filename_mismatch" && reason != "release_title_mismatch" {
 			delete(e.recheckCache, imdbID)
 		}
 		delete(e.noStreamsCache, imdbID)
@@ -633,8 +636,13 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 		}
 	}
 
-	if e.recheckCache[imdbID].Reason == "filename_mismatch" {
-		if e.movieFilenameCheck != "enforce" {
+	reason := e.recheckCache[imdbID].Reason
+	if reason == "filename_mismatch" || reason == "release_title_mismatch" {
+		mode := e.movieFilenameCheck
+		if reason == "release_title_mismatch" {
+			mode = e.movieReleaseTitleCheck
+		}
+		if mode != "enforce" {
 			delete(e.recheckCache, imdbID)
 		} else if e.isInCache(e.recheckCache, imdbID, recheckTTL) {
 			return false
@@ -701,7 +709,7 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 	unresolved, resolved := 0, 0
 
 	filenameCheck := movieFilenameValidator{mode: e.movieFilenameCheck, imdb: imdbID, client: e.tmdb, logger: e.logger}
-	filenameRejected := false
+	filenameRejected, releaseTitleRejected := false, false
 
 	// Try candidates
 	for _, c := range candidates {
@@ -741,6 +749,14 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 			continue
 		}
 		tried[hash] = true
+		allowedRelease := filenameCheck.allowsRelease(ctx, e.movieReleaseTitleCheck, c.Title, hash)
+		if ctx.Err() != nil {
+			return false
+		}
+		if !allowedRelease {
+			releaseTitleRejected = true
+			continue
+		}
 
 		magnet := releaseMagnetFrom(ctx, e.gostorm, hash, title, src, e.logger.Printf)
 		hash, confirmed, err := e.gostorm.AddTorrentConfirmed(ctx, magnet, title)
@@ -828,10 +844,13 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 	if ctx.Err() != nil {
 		return false
 	}
-	// Filename rejection exhausts a resolved candidate; the existing dead-stub
+	// Name rejection exhausts a resolved candidate; the existing dead-stub
 	// reaper still requires a complete search without engine add failures.
 	conclusive := !addFailed && search.Complete && (unresolved == 0 || resolved > 0)
-	reason := "no_better_stream"
+	reason = "no_better_stream"
+	if releaseTitleRejected {
+		reason = "release_title_mismatch"
+	}
 	if filenameRejected {
 		reason = "filename_mismatch"
 	}

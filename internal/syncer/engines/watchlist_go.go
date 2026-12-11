@@ -29,6 +29,7 @@ import (
 
 // WatchlistGoEngine is the pure Go implementation of watchlist sync.
 type WatchlistGoEngine struct {
+	movieReleaseTitleCheck  string
 	movieRequireHomeRelease bool
 	movieFilenameCheck      string
 
@@ -56,6 +57,7 @@ type WatchlistGoEngine struct {
 
 // WatchlistConfig holds all config needed for the engine.
 type WatchlistConfig struct {
+	MovieReleaseTitleCheck  string
 	MovieRequireHomeRelease bool
 	MovieFilenameCheck      string
 
@@ -91,6 +93,7 @@ func NewWatchlistGoEngine(cfg WatchlistConfig) *WatchlistGoEngine {
 	logger := log.New(io.MultiWriter(os.Stdout, logFile), "[WatchlistSync] ", log.LstdFlags)
 
 	e := &WatchlistGoEngine{
+		movieReleaseTitleCheck:  cfg.MovieReleaseTitleCheck,
 		movieRequireHomeRelease: cfg.MovieRequireHomeRelease,
 		movieFilenameCheck:      cfg.MovieFilenameCheck,
 
@@ -208,6 +211,14 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 			tried[infoHash] = true
 			// The hash may only be known once the release file is fetched.
 			if blacklist.blocksHash(infoHash) {
+				continue
+			}
+
+			allowedRelease := filenameCheck.allowsRelease(ctx, e.movieReleaseTitleCheck, candidate.Title, infoHash)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if !allowedRelease {
 				continue
 			}
 
