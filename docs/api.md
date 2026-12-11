@@ -318,6 +318,20 @@ curl -H "Authorization: Bearer $PLAYER_TOKEN" http://127.0.0.1:9080/api/player/v
 # {"tmdb_key":"…","mdblist_key":"…"}
 ```
 
+For a film file, the app can show what the engine knows of it, the same facts
+as the Library drawer: whether it starts instantly (`ready`: `instant`, `cold`
+or `dead` for no peers), the torrent name, size, duration and average bitrate,
+how much of the head is on the SSD and whether the tail is, when it was added
+and last played, and the failed swarm checks:
+
+```bash
+curl -H "Authorization: Bearer $PLAYER_TOKEN" \
+  'http://127.0.0.1:9080/api/player/v1/title?path=movies%2FDune_2021_2160p_DV_1a2b3c4d.mkv'
+# {"ready":"instant","release":"Dune.2021.2160p…","tags":["4K","DV"],"audio":["Atmos"],
+#  "size":61203456789,"duration_sec":9339,"bitrate_kbps":52421,"head_bytes":67108864,
+#  "tail_ready":true,"added_ns":1764500000000000000,"last_used":1764900000}
+```
+
 With Plex or Jellyfin configured, the app can play straight from the media
 server. It asks Tiramisu for a credential of its own; the admin token in the
 configuration never leaves the engine:
