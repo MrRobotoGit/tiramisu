@@ -59,6 +59,9 @@ func Register(mux *http.ServeMux, d Deps) *Readers {
 	h := newHandler(d, time.Now)
 	h.routes(mux)
 	go h.files.reap()
+	live.mu.Lock()
+	live.all = append(live.all, h.files)
+	live.mu.Unlock()
 	return d.Readers
 }
 

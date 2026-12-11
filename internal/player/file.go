@@ -19,7 +19,28 @@ const (
 	defaultMIME = "application/octet-stream"
 )
 
-var errSwitched = errors.New("session switched title")
+var (
+	errSwitched = errors.New("session switched title")
+	errClosed   = errors.New("player files closed for shutdown")
+)
+
+// live holds every handler's open files, for CloseFiles.
+var live struct {
+	mu  sync.Mutex
+	all []*handles
+}
+
+// CloseFiles closes every file the player holds open and refuses new opens. Shutdown
+// calls it before exit: these reads go through this process's own FUSE mount, and one
+// still in the kernel when the process exits never gets an answer.
+func CloseFiles() {
+	live.mu.Lock()
+	all := live.all
+	live.mu.Unlock()
+	for _, hs := range all {
+		hs.close()
+	}
+}
 
 type file interface {
 	io.ReaderAt
@@ -45,6 +66,7 @@ type handles struct {
 	now  func() time.Time
 	open func(string) (file, error)
 	m    map[string]*handle
+	shut bool
 }
 
 func newHandles(now func() time.Time) *handles {
@@ -56,6 +78,10 @@ func newHandles(now func() time.Time) *handles {
 func (hs *handles) get(session, abs string) (*handle, file, error) {
 	var stale file
 	hs.mu.Lock()
+	if hs.shut {
+		hs.mu.Unlock()
+		return nil, nil, errClosed
+	}
 	hd := hs.m[session]
 	if hd != nil && hd.abs != abs {
 		stale = hs.dropLocked(session, hd)
@@ -149,6 +175,22 @@ func (hs *handles) sweep() {
 	}
 	hs.mu.Unlock()
 	for _, f := range idle {
+		f.Close()
+	}
+}
+
+// close unmaps every session and closes its file; later opens fail.
+func (hs *handles) close() {
+	var open []file
+	hs.mu.Lock()
+	hs.shut = true
+	for s, hd := range hs.m {
+		if f := hs.dropLocked(s, hd); f != nil {
+			open = append(open, f)
+		}
+	}
+	hs.mu.Unlock()
+	for _, f := range open {
 		f.Close()
 	}
 }

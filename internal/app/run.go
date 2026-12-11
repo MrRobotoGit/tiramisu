@@ -971,8 +971,9 @@ func Run(version string) {
 	go func() {
 		sig := <-sigChan
 		logger.Printf("Received signal %v, initiating graceful shutdown...", sig)
+		player.CloseFiles() // its reads go through our own mount: none may be in flight at exit
+		vfs.ReadGate.Drain(12*time.Second, logger.Printf)
 
-		// Save inode map before exit
 		if globalInodeMap != nil {
 			if globalInodeMap.IsDirty() {
 				if err := globalInodeMap.SaveToDisk(); err != nil {
@@ -985,15 +986,13 @@ func Run(version string) {
 			ShutdownGlobalInodeMap()
 		}
 
-		// Clean up sync caches
 		if globalSyncCacheManager != nil {
 			if err := globalSyncCacheManager.SyncToDisk(); err != nil {
 				logger.Printf("SyncCache: Shutdown save FAILED: %v", err)
 			}
 		}
 
-		// CRITICAL FIX: Stop all background managers explicitly before os.Exit()
-		// because defer statements are bypassed by os.Exit().
+		// os.Exit skips defers: stop the background managers explicitly.
 		backgroundStopOnce.Do(func() { close(backgroundStopChan) })
 		friendlib.Shutdown()
 		stopBonjour()
@@ -1008,7 +1007,6 @@ func Run(version string) {
 			globalCleanupManager.Stop()
 		}
 
-		// Try to unmount gracefully
 		if server != nil {
 			server.Unmount()
 		}

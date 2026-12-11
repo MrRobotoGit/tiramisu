@@ -30,9 +30,11 @@ func shortAwayFromEOF(n, want int, off, size int64) bool {
 // refetched; if they still cannot be produced, EIO is returned, which the kernel does not
 // cache, so the read is retried instead of a hole being made permanent.
 func (h *MkvHandle) Read(fuseCtx context.Context, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
+	fuseCtx, done := vfs.ReadGate.Enter(fuseCtx)
+	defer done()
 	res, errno := h.readInner(fuseCtx, dest, off)
 	if errno != 0 || res == nil {
-		return res, errno
+		return res, vfs.ReadGate.Errno(errno)
 	}
 
 	total := stallNotices.Guard(h.path, dest, off, res.Size())
@@ -47,7 +49,7 @@ func (h *MkvHandle) Read(fuseCtx context.Context, dest []byte, off int64) (fuse.
 
 	for attempt := 0; attempt < shortReadRefillAttempts && shortAwayFromEOF(total, len(dest), off, h.size); attempt++ {
 		if fuseCtx.Err() != nil {
-			return nil, syscall.EINTR
+			return nil, vfs.ReadGate.Errno(syscall.EINTR)
 		}
 		if time.Now().After(deadline) {
 			break // a blocked FUSE read puts smbd in D-state; bail out rather than hang
