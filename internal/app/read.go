@@ -179,20 +179,7 @@ func (h *MkvHandle) readInner(fuseCtx context.Context, dest []byte, off int64) (
 	// stream where this uncached path work reached ~29% of total CPU).
 	// Checked after SSD path above so initial reads within warmup zone are still served.
 	if h.state.Load() == stateWarmup {
-		isSeek := false
-		naturalProgression := false
-		if prevOff == -1 {
-			if off >= warmup.FileSize {
-				isSeek = true
-			}
-		} else if off != 0 && !headerRead {
-			budget := int64(gc().ReadAheadBudget)
-			if off > prevOff+budget || prevOff > off+budget {
-				isSeek = true
-			} else if off >= warmup.FileSize {
-				naturalProgression = true
-			}
-		}
+		isSeek, naturalProgression := streampolicy.WarmupExit(prevOff, off, headerRead, int64(gc().ReadAheadBudget), warmup.FileSize, h.size, warmup.TailWarmupSize)
 		if isSeek || naturalProgression {
 			h.state.Store(stateStreaming)
 			if naturalProgression {

@@ -218,3 +218,25 @@ func abs(n int64) int64 {
 	}
 	return n
 }
+
+// WarmupExit decides whether a read moves a handle out of WARMUP: seek (jump > budget or a
+// first read past the head cache) or natural (linear past the head cache). Reads in the SSD
+// tail zone are MKV Cues probes, not seeks: a head→tail→head opening keeps the SSD head.
+func WarmupExit(prevOff, off int64, headerRead bool, budget, headSize, size, tailSize int64) (seek, natural bool) {
+	if ShouldServeTailFromSSD(off, size, tailSize) {
+		return false, false
+	}
+	if prevOff >= 0 && ShouldServeTailFromSSD(prevOff, size, tailSize) {
+		prevOff = -1
+	}
+	if prevOff == -1 {
+		return off >= headSize, false
+	}
+	if off == 0 || headerRead {
+		return false, false
+	}
+	if off > prevOff+budget || prevOff > off+budget {
+		return true, false
+	}
+	return false, off >= headSize
+}
