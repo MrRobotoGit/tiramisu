@@ -7,10 +7,11 @@ import (
 	"net/http"
 	_ "net/http/pprof"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 	"tiramisu/internal/metadb"
+	"tiramisu/internal/playctl"
+	"tiramisu/internal/player"
 	"tiramisu/internal/warmup"
 	"tiramisu/internal/webhook"
 )
@@ -198,41 +199,7 @@ func handlePlexWebhook(w http.ResponseWriter, r *http.Request) {
 
 			playbackRegistry.Range(func(key, value interface{}) bool {
 				path := key.(string)
-				filename := strings.ToLower(filepath.Base(path))
-				level := 0
-
-				// Tentativo 2: Match per Titolo completo (dot and underscore separators)
-				if targetTitle != "" && (strings.Contains(filename, strings.ReplaceAll(targetTitle, " ", ".")) ||
-					strings.Contains(filename, strings.ReplaceAll(targetTitle, " ", "_"))) {
-					level = 3
-				}
-
-				// Tentativo 3: Match per Titolo Serie (TV Shows)
-				if level == 0 && seriesTitle != "" {
-					if strings.Contains(filename, strings.ReplaceAll(seriesTitle, " ", ".")) ||
-						strings.Contains(filename, strings.ReplaceAll(seriesTitle, " ", "_")) {
-						level = 2
-					} else {
-						words := strings.Fields(seriesTitle)
-						if len(words) > 0 && len(words[0]) > 4 {
-							cleanWord := strings.TrimRight(words[0], ":.,;!?")
-							if len(cleanWord) > 4 && strings.Contains(filename, cleanWord) {
-								level = 1
-							}
-						}
-					}
-				}
-
-				// Tentativo 4: Match per prima parola + anno (first word > 3 chars to avoid "the", "a")
-				if level == 0 && len(strings.Fields(targetTitle)) > 0 {
-					firstWord := strings.Fields(targetTitle)[0]
-					if len(firstWord) > 3 && strings.Contains(filename, firstWord) {
-						if targetYear > 0 && strings.Contains(filename, strconv.Itoa(targetYear)) {
-							level = 1
-						}
-					}
-				}
-
+				level := webhook.FuzzyLevel(strings.ToLower(filepath.Base(path)), targetTitle, seriesTitle, targetYear)
 				if level > bestLevel {
 					bestLevel = level
 					bestMatch = path
@@ -246,7 +213,6 @@ func handlePlexWebhook(w http.ResponseWriter, r *http.Request) {
 
 		if exactMatch != "" && exactState != nil {
 			exactState.SetHealthy(true)
-			eng.FriendsPlayback(exactState.Hash, exactMatch, "webhook", true)
 			exactState.mu.Lock()
 			exactState.IsStopped = false
 			// Cache webhookImdbID into state for fast IMDB matching in future sessions.
@@ -258,14 +224,7 @@ func handlePlexWebhook(w http.ResponseWriter, r *http.Request) {
 			}
 			exactState.mu.Unlock()
 			logger.Printf("[PLEX] Playback confirmed by webhook for: %s", filepath.Base(exactMatch))
-
-			if exactState.Hash != "" {
-				if t := eng.Get(exactState.Hash); t != nil {
-					t.IsPriority.Store(true)
-					nativeBridge.SetAggressive(exactState.Hash, true, GetEffectiveConcurrencyLimit())
-					logger.Printf("[PLEX] High Priority + Aggressive Mode for: %s", exactState.Hash)
-				}
-			}
+			playCtl.Start(exactState.Hash, exactMatch, "webhook")
 		}
 	} else if payload.Event == "media.stop" {
 		targetTitle := strings.ToLower(payload.Metadata.Title)
@@ -298,38 +257,7 @@ func handlePlexWebhook(w http.ResponseWriter, r *http.Request) {
 			bestLevel := 0
 			playbackRegistry.Range(func(key, value interface{}) bool {
 				path := key.(string)
-				filename := strings.ToLower(filepath.Base(path))
-				level := 0
-
-				if targetTitle != "" && (strings.Contains(filename, strings.ReplaceAll(targetTitle, " ", ".")) ||
-					strings.Contains(filename, strings.ReplaceAll(targetTitle, " ", "_"))) {
-					level = 3
-				}
-
-				if level == 0 && seriesTitle != "" {
-					if strings.Contains(filename, strings.ReplaceAll(seriesTitle, " ", ".")) ||
-						strings.Contains(filename, strings.ReplaceAll(seriesTitle, " ", "_")) {
-						level = 2
-					} else {
-						words := strings.Fields(seriesTitle)
-						if len(words) > 0 && len(words[0]) > 4 {
-							cleanWord := strings.TrimRight(words[0], ":.,;!?")
-							if len(cleanWord) > 4 && strings.Contains(filename, cleanWord) {
-								level = 1
-							}
-						}
-					}
-				}
-
-				if level == 0 && len(strings.Fields(targetTitle)) > 0 {
-					firstWord := strings.Fields(targetTitle)[0]
-					if len(firstWord) > 3 && strings.Contains(filename, firstWord) {
-						if targetYear > 0 && strings.Contains(filename, strconv.Itoa(targetYear)) {
-							level = 1
-						}
-					}
-				}
-
+				level := webhook.FuzzyLevel(strings.ToLower(filepath.Base(path)), targetTitle, seriesTitle, targetYear)
 				if level > bestLevel {
 					bestLevel = level
 					stopMatch = path
@@ -401,43 +329,78 @@ func applyPlexStop(stopMatch string, stopState *PlaybackState, event string) {
 	stopState.IsStopped = true
 	stopState.mu.Unlock()
 	stopState.SetHealthy(false) // persists with IsStopped=true
-	eng.FriendsPlayback(stopState.Hash, stopMatch, "", false)
 	logger.Printf("[PLEX] STOP applied for: %s (Event: %s)", filepath.Base(stopMatch), event)
+	playCtl.Stop(stopState.Hash, stopMatch)
+}
 
-	if val, ok := activePumps.Load(stopMatch); ok {
-		ps := val.(*NativePumpState)
-		if ps.cancel != nil {
-			ps.cancel()
-		}
-		activePumps.Delete(stopMatch)
-		logger.Printf("[PLEX] STOP: force-terminated pump for %s", filepath.Base(stopMatch))
+// appPlayback is the player API's Playback: a webhook play or stop on the session FUSE opened.
+type appPlayback struct{}
+
+func (appPlayback) state(stub string) (string, *PlaybackState, error) {
+	if rel, err := filepath.Rel(gc().PhysicalSourcePath, stub); err == nil && !strings.HasPrefix(rel, "..") {
+		stub = filepath.Join(physicalSourcePath, rel) // FUSE keys by its own root, which the CLI can set
 	}
+	if v, ok := playbackRegistry.Load(stub); ok {
+		return stub, v.(*PlaybackState), nil
+	}
+	return "", nil, player.ErrNotOpen
+}
 
-	eng.ResetShield(stopState.Hash)
-	logger.Printf("[AdaptiveShield] Shield reset on media.stop")
+// Start runs on every progress event, so a session already playing returns at once.
+func (p appPlayback) Start(stub string) error {
+	path, ps, err := p.state(stub)
+	if err != nil {
+		return err
+	}
+	ps.mu.Lock()
+	playing := ps.IsHealthy && !ps.IsStopped
+	ps.IsStopped = false
+	ps.mu.Unlock()
+	if !playing {
+		ps.SetHealthy(true)
+		logger.Printf("[Player] Playback confirmed by the app for: %s", filepath.Base(path))
+		playCtl.Start(ps.Hash, path, "app")
+	}
+	return nil
+}
 
-	// Pull the rest of the tail window now that the pump is gone: piece requests at
-	// the file end would otherwise compete with the sequential download front. Ready
-	// for the next open, which is when the MKV Cues probe needs it.
-	if warmup.DiskWarmup != nil {
-		if v, ok := tailFillTargets.Load(stopMatch); ok {
+func (p appPlayback) Stop(stub string) error {
+	path, ps, err := p.state(stub)
+	if err == nil {
+		applyPlexStop(path, ps, "app.stop")
+	}
+	return err
+}
+
+// playCtl applies the engine effects of a playback start or stop. The closures read eng and
+// nativeBridge at call time: Run assigns them and tests swap them.
+var playCtl = playctl.New(playctl.Deps{
+	Logf:    logger.Printf,
+	Friends: func(hash, path, source string, on bool) { eng.FriendsPlayback(hash, path, source, on) },
+	Priority: func(hash string, on bool) bool {
+		t := eng.Get(hash)
+		if t != nil {
+			t.IsPriority.Store(on)
+		}
+		return t != nil
+	},
+	Aggressive:  func(hash string, on bool, limit int) { nativeBridge.SetAggressive(hash, on, limit) },
+	Limit:       GetEffectiveConcurrencyLimit,
+	StopPumps:   terminateOrphanPump,
+	ResetShield: func(hash string) { eng.ResetShield(hash) },
+	EnsureTail: func(path string) {
+		if v, ok := tailFillTargets.Load(path); ok && warmup.DiskWarmup != nil {
 			t := v.(tailFillTarget)
 			warmup.DiskWarmup.EnsureTail(t.hash, t.fileID, t.size)
 		}
-	}
-
-	// Deactivate Core Priority unless a sibling episode of the same torrent is
-	// still live (shared hash): priority/aggressive off and the 30s expiry would
-	// hit the stream that is actually playing.
-	if shouldDropTorrentPriority(stopState.Hash, stopMatch) {
-		if t := eng.Get(stopState.Hash); t != nil {
-			t.IsPriority.Store(false)
-			nativeBridge.SetAggressive(stopState.Hash, false, 0) // Back to normal download priority
+	},
+	KeepPriority: func(hash, path string) bool { return !shouldDropTorrentPriority(hash, path) },
+	Expire: func(hash string) {
+		if t := eng.Get(hash); t != nil {
 			t.AddExpiredTime(30 * time.Second)
-			logger.Printf("[PLEX] STOP detected. Grace period 30s for: %s", stopState.Hash)
 		}
-	}
-}
+	},
+})
 
 // V750: Persist a PlaybackState to SQLite (best-effort)
 func savePlaybackStateToDB(ps *PlaybackState) {

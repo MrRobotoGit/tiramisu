@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"net"
 	"net/http"
@@ -117,5 +118,31 @@ func TestServeEndsCleanlyOnClose(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("Serve does not return after the port is closed")
+	}
+}
+
+func TestFingerprintIsTheCA(t *testing.T) {
+	if got := New(Options{Logf: nolog}).Fingerprint(); got != "" {
+		t.Fatalf("HTTPS off: fingerprint %q, want empty", got)
+	}
+	s := New(Options{Settings: Settings{Enabled: true}, StateDir: t.TempDir(), Logf: nolog})
+	block, _ := pem.Decode(s.CertPEM())
+	if block == nil {
+		t.Fatal("no local CA")
+	}
+	if got, want := s.Fingerprint(), fingerprint(block.Bytes); got != want || len(got) != 95 {
+		t.Fatalf("fingerprint %q, want the CA's %q", got, want)
+	}
+}
+
+func TestFingerprintEmptyWithOwnCertificate(t *testing.T) {
+	dir := t.TempDir()
+	cp, kp := ownPair(t, dir, "own", []string{"tv.lan"}, time.Now())
+	s := New(Options{Settings: Settings{Enabled: true, CertFile: cp, KeyFile: kp}, StateDir: dir, Logf: nolog})
+	if !s.OwnCertificate() {
+		t.Fatal("own certificate not loaded")
+	}
+	if got := s.Fingerprint(); got != "" {
+		t.Fatalf("own certificate: fingerprint %q, want empty (system trust, no pin)", got)
 	}
 }

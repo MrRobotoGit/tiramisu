@@ -158,6 +158,25 @@
         .acc-token { display: flex; align-items: center; gap: 10px; padding: 0 6px 0 12px; height: 40px; border: 1px solid var(--ink); border-radius: 11px; background: var(--well); }
         .acc-token code { flex: 1; font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
         .acc-snippet { margin: 0; padding: 14px 16px; border-radius: 4px; background: var(--term); color: var(--term-text); font-family: var(--mono); font-size: 11px; line-height: 16px; white-space: pre-wrap; word-break: break-all; }
+        /* 07.3 Devices: pending pairings above the paired list. */
+        .dev-pend, .dev-done { display: flex; align-items: center; gap: 24px; padding: 20px 24px; background: var(--well); border-bottom: 1px solid var(--hair); flex-wrap: wrap; }
+        .dev-done { gap: 10px; padding: 14px 24px; }
+        .dev-pend .who { flex: 0 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+        .dev-pend .who .t { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
+        .dev-pend .lamp.run::after { border-color: var(--accent); }
+        .dev-pend .code { flex: 0 1 260px; display: flex; flex-direction: column; gap: 4px; }
+        .dev-pend .code .fig { font-size: 34px; line-height: 40px; letter-spacing: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .dev-pend .spacer { flex: 1; }
+        .dev-done .lamp { background: var(--ok); }
+        .dev-table th, .dev-table td { box-sizing: border-box; }
+        .dev-table th:nth-child(1) { width: 300px; } .dev-table th:nth-child(2) { width: 150px; }
+        .dev-table th:nth-child(3), .dev-table th:nth-child(4) { width: 170px; }
+        .dev-table .acc-empty td { padding-top: 18px; padding-bottom: 18px; }
+        .dev-table .acc-empty .lamp { margin-right: 10px; vertical-align: middle; }
+        .dev-table td.nm .chip-tag { margin-left: 8px; }
+        .dev-bonjour { align-items: center; padding: 14px 24px; border-top: 1px solid var(--hair); }
+        .dev-err { padding: 12px 24px; border-bottom: 1px solid var(--hair); }
+        .dev-note { padding: 12px 24px; border-top: 1px solid var(--hair); }
         .tls-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
         .tls-step { display: flex; gap: 16px; padding: 16px 0; border-top: 1px solid var(--hair); }
         .tls-step .b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -1010,7 +1029,7 @@
                 </section>
 
                 <!-- ================= 07 ACCESS (sign-in, API tokens) ================= -->
-                <!-- Outside both forms and without name attributes: nothing here reaches the change bar or /api/config. -->
+                <!-- Outside both forms: only HTTPS (group "https") and bonjour_enabled (form="tiramisu-form") reach the change bar. -->
                 <section class="settings" id="sec-access" data-title="Access">
                     <div class="page-intro">
                         <span class="label">Settings · 07</span>
@@ -1049,8 +1068,29 @@
                         </div>
                     </div>
 
+                    <div class="card" id="acc-devices-card" hidden>
+                        <div class="card-head"><span class="num">07.3</span><span class="label ink">Devices</span><span class="spacer"></span><span class="scope"><span class="lamp"></span><span class="label">Live</span></span></div>
+                        <div class="card-body flush">
+                            <p class="small faint acc-pad">Apple TVs running the Tiramisu app. A new one shows a code on the TV: approve it here when the code matches. A device can only play and read the library; revoke it so it can no longer play or read the library.</p>
+                            <div class="acc-err dev-err" id="dev-err" hidden><span class="lamp err"></span><span></span></div>
+                            <div id="dev-pending"></div>
+                            <div class="acc-table-wrap">
+                                <table class="acc-table dev-table">
+                                    <thead><tr><th>Device</th><th>Paired</th><th>Last used</th><th>From</th><th></th></tr></thead>
+                                    <tbody id="dev-list"></tbody>
+                                </table>
+                            </div>
+                            <div class="toggle-row dev-bonjour">
+                                <div class="text"><div class="title">Announce on the network</div>
+                                    <div class="hint">Bonjour (_tiramisu._tcp), so the TV finds this server without typing an address. Applies after restart.</div></div>
+                                <label class="switch"><input type="checkbox" name="bonjour_enabled" form="tiramisu-form" aria-label="Announce on the network"><span class="slider"></span></label>
+                            </div>
+                            <div class="acc-note dev-note" id="dev-https" hidden><span class="lamp off"></span><span class="small faint"></span></div>
+                        </div>
+                    </div>
+
                     <div class="card" id="acc-sessions-card" hidden>
-                        <div class="card-head"><span class="num">07.3</span><span class="label ink">Browser sessions</span><span class="spacer"></span><button type="button" class="btn sm" onclick="accLogoutOthers()">Sign out everywhere else</button></div>
+                        <div class="card-head"><span class="num">07.4</span><span class="label ink">Browser sessions</span><span class="spacer"></span><button type="button" class="btn sm" onclick="accLogoutOthers()">Sign out everywhere else</button></div>
                         <div class="card-body tight">
                             <div id="acc-sessions"></div>
                             <div class="acc-note"><span class="lamp off"></span><span class="small faint">Sessions last 30 days from the last visit. Changing the password signs out every other session.</span></div>
@@ -1058,7 +1098,7 @@
                     </div>
 
                     <div class="card" id="acc-before-card" hidden>
-                        <div class="card-head"><span class="num">07.3</span><span class="label ink">Before you enable it</span></div>
+                        <div class="card-head"><span class="num">07.4</span><span class="label ink">Before you enable it</span></div>
                         <div class="card-body tight">
                             <div class="acc-step"><span class="acc-num">1</span><div><div class="title">Choose a username and a password</div><div class="hint">Single user. Stored as a bcrypt hash in tiramisu.db, never in config.json.</div></div></div>
                             <div class="acc-step"><span class="acc-num">2</span><div><div class="title">Create a token for each client first</div><div class="hint">Tokens can be created while access is open: configure Hermes, Claude Code, your apps, the menu bar app and scripts (Authorization: Bearer), then enable sign-in.</div></div></div>
@@ -1067,7 +1107,7 @@
                     </div>
 
                     <div class="card" id="acc-tls-card">
-                        <div class="card-head"><span class="num">07.4</span><span class="label ink">HTTPS</span><span class="spacer"></span><span class="scope"><span class="lamp off"></span><span class="label">Restart</span></span></div>
+                        <div class="card-head"><span class="num">07.5</span><span class="label ink">HTTPS</span><span class="spacer"></span><span class="scope"><span class="lamp off"></span><span class="label">Restart</span></span></div>
                         <div class="card-body tight">
                             <div class="toggle-row" style="padding-top:0">
                                 <div class="text"><div class="title">Serve this port over HTTPS</div>
@@ -1100,7 +1140,7 @@
                         </div>
                     </div>
                     <div class="card" id="acc-off-card" hidden>
-                        <div class="card-head"><span class="num">07.5</span><span class="label ink">Turn off sign-in</span></div>
+                        <div class="card-head"><span class="num">07.6</span><span class="label ink">Turn off sign-in</span></div>
                         <div class="card-body">
                             <div class="acc-status">
                                 <div class="hint" style="flex:1">Removes the requirement for this port. The user and the tokens are kept, so turning it back on restores them. Asks for the password.</div>
@@ -1935,6 +1975,8 @@
                 if (blEnabled) blEnabled.checked = originalEngine.blocklist_enabled || false;
                 const geoEnabled = document.querySelector('[name="peer_geoip_enabled"]');
                 if (geoEnabled) geoEnabled.checked = originalEngine.peer_geoip_enabled || false;
+                const bonjour = document.querySelector('[name="bonjour_enabled"]');
+                if (bonjour) bonjour.checked = originalEngine.bonjour_enabled !== false;
                 updateBlockListState();
                 const lang = originalEngine.language || originalEngine.Language;
                 if (lang) {
@@ -2003,6 +2045,7 @@
 
             data.blocklist_enabled = formData.has('blocklist_enabled');
             data.peer_geoip_enabled = formData.has('peer_geoip_enabled');
+            data.bonjour_enabled = formData.has('bonjour_enabled');
 
             const natpmpKey = originalEngine.NatPMP ? 'NatPMP' : 'natpmp';
             const oldNat = originalEngine[natpmpKey] || {};
@@ -3044,8 +3087,9 @@
             const dlg = $('acc-dialog');
             let onSubmit = null;
 
-            async function api(method, path, body) {
-                const r = await fetch('/api/auth/' + path, {
+            // Returns the response too: the pairing poll reads its Date header.
+            async function request(url, method, body) {
+                const r = await fetch(url, {
                     method, headers: body ? { 'Content-Type': 'application/json' } : {},
                     body: body ? JSON.stringify(body) : undefined, cache: 'no-store'
                 });
@@ -3054,9 +3098,10 @@
                 if (r.status === 401 && (r.headers.get('WWW-Authenticate') || '').includes('realm="tiramisu"')) {
                     location.href = '/login?next=' + encodeURIComponent('/control#access'); // session expired
                 }
-                if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
-                return data;
+                if (!r.ok) { const e = new Error(data.error || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+                return { r, data };
             }
+            async function api(method, path, body) { return (await request('/api/auth/' + path, method, body)).data; }
             const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
             const lamp = cls => el('span', 'lamp ' + (cls || ''));
             function ago(ts) {
@@ -3139,8 +3184,10 @@
             }
 
             // ---------- sign-in on/off ----------
+            // Player tokens work the same with sign-in on or off: the dialogs leave them out.
+            const signInTokens = () => api('GET', 'tokens').then(l => l.filter(t => t.scope !== 'player')).catch(() => []);
             async function dlgSetup() {
-                const tokens = await api('GET', 'tokens').catch(() => []);
+                const tokens = await signInTokens();
                 let u, p, c;
                 openDialog('Enable sign-in', 'Enable sign-in', 'primary', body => {
                     body.appendChild(el('div', 'hint', 'Pick the credentials for this Tiramisu. After saving, this browser stays signed in and every other client on this port will need a token.'));
@@ -3157,7 +3204,7 @@
                 });
             }
             async function dlgEnable() {
-                const tokens = await api('GET', 'tokens').catch(() => []);
+                const tokens = await signInTokens();
                 let p;
                 openDialog('Enable sign-in', 'Enable sign-in', 'primary', body => {
                     body.appendChild(el('div', 'hint', 'Sign-in was set up before. Enter the password of ' + (st.username || 'the user') + ' to turn it back on; the existing tokens work again.'));
@@ -3250,14 +3297,20 @@
                 }, async () => accClose(), { noCancel: true, note: 'Stored as a SHA-256 hash · ' + (r.scope === 'api' ? 'API' : 'MCP') + ' · name: ' + r.name });
             }
             function revoke(t) {
-                openDialog('Revoke “' + t.name + '”?', 'Revoke', 'danger', body => {
-                    body.appendChild(el('div', 'hint', 'Requests with ' + t.prefix + '… will get 401 Unauthorized from now on. This cannot be undone: a new token has to be created and configured in the client.'));
+                const player = t.scope === 'player';
+                openDialog('Revoke “' + (player ? devName(t.name) : t.name) + '”?', 'Revoke', 'danger', body => {
+                    body.appendChild(el('div', 'hint', player
+                        ? 'The Apple TV can no longer play or read the library. To use it again, open the Tiramisu app on the TV and approve its new code here.'
+                        : 'Requests with ' + t.prefix + '… will get 401 Unauthorized from now on. This cannot be undone: a new token has to be created and configured in the client.'));
                 }, async () => { await api('DELETE', 'tokens/' + t.id); accClose(); loadTokens(); });
             }
             async function loadTokens(highlight) {
                 const tb = $('acc-tokens');
-                let list = [];
-                try { list = await api('GET', 'tokens'); } catch (e) { tb.replaceChildren(); return; }
+                let all = [];
+                try { all = await api('GET', 'tokens'); } catch (e) { tb.replaceChildren(); return; }
+                // Player tokens belong to 07.3 Devices.
+                const list = all.filter(t => t.scope !== 'player');
+                renderDevices(all.filter(t => t.scope === 'player').sort((a, b) => b.created_at - a.created_at || b.id - a.id)); // newest first
                 tb.replaceChildren();
                 if (!list.length) {
                     const tr = el('tr', 'acc-empty'); const td = el('td', null, 'No tokens yet.'); td.colSpan = 7; tr.appendChild(td); tb.appendChild(tr);
@@ -3272,6 +3325,127 @@
                     tr.append(nm, ty, el('td', 'mono', t.prefix + '…'), el('td', null, day(t.created_at)), el('td', null, ago(t.last_used)), el('td', 'mono', t.last_ip || '—'), last);
                     tb.appendChild(tr);
                 });
+            }
+
+            // ---------- devices: player tokens and pairing requests (/api/player/v1/pairings) ----------
+            const PAIR_TTL = 600; // pairTTL in internal/player/pairing.go
+            const PLAYER_SUFFIX = ' (Apple TV)'; // added to the device name by the server
+            const devName = n => n.endsWith(PLAYER_SUFFIX) ? n.slice(0, -PLAYER_SUFFIX.length) : n;
+            const approved = new Map(); // pairing id -> { name, at }: the device joins the list once it collects its key
+            let pending = [], skew = 0, pendKey = '', polling = false, devNames = [];
+            let pollErr = '', actErr = '', actErrAt = 0, pollFails = 0, pollAfter = 0;
+            const serverNow = () => (Date.now() + skew) / 1000;
+            async function papi(method, path) {
+                const { r, data } = await request('/api/player/v1/pairings' + path, method);
+                const d = Date.parse(r.headers.get('Date') || '');
+                if (!isNaN(d)) skew = d - Date.now();
+                return data;
+            }
+            function devError() {
+                if (actErr && Date.now() - actErrAt > 15000) actErr = '';
+                const e = $('dev-err'), msg = [actErr, pollErr].filter(Boolean).join(' · ');
+                e.hidden = !msg;
+                e.lastElementChild.textContent = msg;
+            }
+            function renderDevices(list) {
+                const tb = $('dev-list');
+                devNames = list.map(t => [devName(t.name), t.created_at]);
+                tb.replaceChildren();
+                if (!list.length) {
+                    const tr = el('tr', 'acc-empty'), td = el('td'); td.colSpan = 5;
+                    td.append(lamp('off'), el('span', 'small', 'No Apple TV paired yet. Open the Tiramisu app on the TV: it finds this server and shows a code.'));
+                    tr.appendChild(td); tb.appendChild(tr);
+                }
+                list.forEach(t => {
+                    const fresh = [...approved.values()].some(a => a.name === devName(t.name) && t.created_at >= a.at - 5);
+                    const tr = el('tr', fresh ? 'new' : '');
+                    const nm = el('td', 'nm'); nm.append(lamp(t.last_used ? '' : 'off'), document.createTextNode(devName(t.name)));
+                    if (fresh) nm.appendChild(el('span', 'chip-tag sig-green', 'new'));
+                    const rv = el('button', 'btn ghost sm', 'Revoke'); rv.type = 'button'; rv.onclick = () => revoke(t);
+                    const last = el('td'); last.appendChild(rv);
+                    tr.append(nm, el('td', null, day(t.created_at)), el('td', null, ago(t.last_used)), el('td', 'mono', t.last_ip || '—'), last);
+                    tb.appendChild(tr);
+                });
+            }
+            // Approved but not collected yet, within the window the device has to collect it.
+            const awaiting = () => [...approved.values()].some(a => serverNow() - a.at < PAIR_TTL && !devNames.some(([n, c]) => n === a.name && c >= a.at - 5));
+            function expiry() {
+                document.querySelectorAll('#dev-pending [data-created]').forEach(e => {
+                    const s = Math.max(0, Math.round(+e.dataset.created + PAIR_TTL - serverNow()));
+                    e.textContent = 'from ' + e.dataset.ip + ' · expires in ' + Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+                });
+            }
+            function renderPending() {
+                const key = pending.map(p => p.id).join() + '|' + [...approved.keys()].join();
+                if (key === pendKey) { expiry(); return; } // keep buttons (focus, hover) between polls
+                pendKey = key;
+                const box = $('dev-pending');
+                box.replaceChildren();
+                pending.slice().reverse().forEach(p => { // newest first
+                    const r = el('div', 'dev-pend'), who = el('div', 'who'), t = el('div', 't');
+                    t.append(lamp('err run'), el('span', null, p.name), el('span', 'chip-tag soft', 'wants to pair'));
+                    const sub = el('div', 'small faint'); sub.dataset.created = p.created; sub.dataset.ip = p.ip;
+                    who.append(t, sub);
+                    const code = el('div', 'code'); code.append(el('span', 'label', 'Code on the TV'), el('span', 'fig', p.code));
+                    const deny = el('button', 'btn ghost sm', 'Deny'), ok = el('button', 'btn primary sm', 'Approve');
+                    deny.type = ok.type = 'button';
+                    deny.onclick = () => decide(p, 'deny', deny, ok);
+                    ok.onclick = () => decide(p, 'approve', deny, ok);
+                    r.append(who, code, el('span', 'spacer'), deny, ok);
+                    box.appendChild(r);
+                });
+                [...approved.values()].reverse().forEach(a => {
+                    const r = el('div', 'dev-done');
+                    r.append(lamp(), el('span', 'small', a.name + ' approved. The TV picks up its key on its own, nothing to copy.'));
+                    r.lastChild.style.color = 'var(--ink2)';
+                    box.appendChild(r);
+                });
+                expiry();
+            }
+            async function decide(p, verb, ...btns) {
+                btns.forEach(b => { b.disabled = true; });
+                actErr = '';
+                try {
+                    await papi('POST', '/' + encodeURIComponent(p.id) + '/' + verb);
+                    if (verb === 'approve') approved.set(p.id, { name: p.name, at: serverNow() });
+                } catch (e) {
+                    btns.forEach(b => { b.disabled = false; });
+                    actErr = (verb === 'approve' ? 'Could not approve ' : 'Could not deny ') + p.name + ': '
+                        + (e.status === 404 ? 'the request expired or was already handled.' : e.message);
+                    actErrAt = Date.now();
+                }
+                devError();
+                pollAfter = 0;
+                await pollPairings();
+            }
+            // A failed poll keeps the last list and retries after 2, 4, 8… up to 30 s.
+            async function pollPairings() {
+                if (polling || Date.now() < pollAfter) return;
+                polling = true;
+                try {
+                    pending = await papi('GET', '');
+                    pollErr = ''; pollFails = 0;
+                } catch (e) {
+                    const wait = Math.min(30, 2 ** ++pollFails);
+                    pollAfter = Date.now() + wait * 1000;
+                    pollErr = 'Pairing requests unavailable (' + e.message + '), retrying in ' + wait + ' s.';
+                } finally { polling = false; }
+                devError();
+                renderPending();
+                if (awaiting()) loadTokens();
+            }
+            // Polled only while Access is on screen.
+            const devVisible = () => !$('sec-access').hidden && !$('acc-devices-card').hidden && !document.hidden;
+            let devTick = 0;
+            setInterval(() => { if (!devVisible()) return; expiry(); if (++devTick % 2 === 0) pollPairings(); }, 1000);
+            window.addEventListener('hashchange', () => { if (devVisible()) pollPairings(); });
+            document.addEventListener('visibilitychange', () => { if (devVisible()) pollPairings(); });
+            function httpsNote() {
+                const c = tls && tls.running && tls.certificate;
+                const fp = (c && c.source === 'self-signed' && c.fingerprint_sha256) || '';
+                const n = $('dev-https'), g = fp.split(':');
+                n.hidden = !fp;
+                n.lastElementChild.textContent = fp ? 'HTTPS is on: the TV pins this local CA at pairing (' + g.slice(0, 4).join(':') + ' … ' + g.slice(-2).join(':') + '). Paired devices keep working when it renews.' : '';
             }
 
             // ---------- sessions ----------
@@ -3460,6 +3634,7 @@
             async function loadTLS() {
                 try {
                     tls = await api('GET', 'tls');
+                    httpsNote();
                     // Read here: originalEngine may still be loading.
                     const r = await fetch('/api/config', { cache: 'no-store' });
                     tlsCfg = r.ok ? ((await r.json()).https || {}) : {};
@@ -3524,6 +3699,7 @@
                 $('acc-off-card').hidden = !on;
                 $('acc-before-card').hidden = on;
                 $('acc-tokens-card').hidden = !st.available;
+                $('acc-devices-card').hidden = !st.available;
                 const warn = $('acc-warn');
                 warn.hidden = !st.reset_pending;
                 warn.textContent = 'TIRAMISU_RESET_AUTH is set on the host: remove it and restart before enabling sign-in, or the next restart clears it again.';
@@ -3542,7 +3718,7 @@
                     $('acc-hint').textContent = 'Anyone who can reach this machine on this port can change settings, add or remove library items and use the MCP server.';
                     btn.className = 'btn primary'; btn.textContent = 'Enable sign-in'; btn.onclick = st.configured ? dlgEnable : dlgSetup;
                 }
-                if (st.available) loadTokens();
+                if (st.available) { loadTokens(); if (devVisible()) pollPairings(); }
                 if (on) loadSessions();
                 loadTLS();
             }

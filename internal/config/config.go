@@ -322,6 +322,8 @@ type Config struct {
 	// StallNotice plays a notice in place of a film whose swarm cannot carry it at startup. On by
 	// default; no Control Panel field: export/import the configuration to turn it off.
 	StallNotice bool `json:"stall_notice"`
+	// BonjourEnabled announces the player API on the LAN as _tiramisu._tcp. Read at startup.
+	BonjourEnabled bool `json:"bonjour_enabled"`
 	// BlockListFilter keeps only the ranges whose description matches this regexp.
 	// Empty keeps the whole list. See blockedIP.go for why published lists need it.
 	BlockListFilter string `json:"blocklist_filter"`
@@ -368,8 +370,10 @@ type Config struct {
 		TVLibraryID    int    `json:"tv_library_id"`
 		MusicLibraryID int    `json:"music_library_id"`
 	} `json:"plex"`
-	TMDBAPIKey   string `json:"tmdb_api_key"`
-	TorrentioURL string `json:"torrentio_url"` // Torrentio base URL (used when Prowlarr is disabled)
+	TMDBAPIKey string `json:"tmdb_api_key"`
+	// MDBListAPIKey is not used by the engine: paired player apps receive it for ratings.
+	MDBListAPIKey string `json:"mdblist_api_key"`
+	TorrentioURL  string `json:"torrentio_url"` // Torrentio base URL (used when Prowlarr is disabled)
 
 	// --- Prowlarr Indexer ---
 	Prowlarr prowlarr.ConfigProwlarr `json:"prowlarr"`
@@ -513,6 +517,7 @@ func defaults() Config {
 		MetricsPort:        9080,
 		BlockListEnabled:   false,
 		StallNotice:        true,
+		BonjourEnabled:     true,
 		MovieFilenameCheck: "enforce",
 
 		MovieRequireHomeRelease: true,

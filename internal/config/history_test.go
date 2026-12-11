@@ -26,6 +26,13 @@ func TestDiff(t *testing.T) {
 	}
 }
 
+func TestDiffHidesMDBListKey(t *testing.T) {
+	ch := Diff([]byte(`{"mdblist_api_key":"a"}`), []byte(`{"mdblist_api_key":"b"}`))
+	if len(ch) != 1 || !ch[0].Secret || ch[0].From != "" || ch[0].To != "" {
+		t.Fatalf("mdblist_api_key must be a secret: %+v", ch)
+	}
+}
+
 func TestHistoryAndRollback(t *testing.T) {
 	b := newBoot(t)
 	_, n1, _ := b.PatchSaved([]byte(`{"log_level":"DEBUG"}`))

@@ -84,6 +84,9 @@ func fromTrustedProxy(r *http.Request, trusted []netip.Prefix) bool {
 	return false
 }
 
+// ClientIP is the request's client address, read from X-Forwarded-For only behind a trusted proxy.
+func ClientIP(r *http.Request, trusted []netip.Prefix) string { return clientIP(r, trusted) }
+
 // clientIP trusts X-Forwarded-For only when the peer is a configured proxy.
 func clientIP(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

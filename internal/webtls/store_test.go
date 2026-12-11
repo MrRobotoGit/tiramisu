@@ -1,6 +1,7 @@
 package webtls
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -103,5 +104,20 @@ func TestStoreOwnFilesBrokenFallsBack(t *testing.T) {
 	}
 	if logged == "" {
 		t.Fatal("the fallback must be logged")
+	}
+}
+
+// Clients that pin the local CA need it in the handshake: the chain is leaf then CA.
+func TestStoreSelfSignedSendsCA(t *testing.T) {
+	s, err := newStore(Settings{}, t.TempDir(), func(string, ...any) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.GetCertificate(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Certificate) != 2 || !bytes.Equal(c.Certificate[1], s.CADER()) {
+		t.Fatalf("chain has %d certificates, want leaf + CA", len(c.Certificate))
 	}
 }

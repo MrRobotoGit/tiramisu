@@ -67,6 +67,7 @@ func legacyLoadConfig() Config {
 		MetricsPort:        9080,
 		BlockListEnabled:   false,
 		StallNotice:        true,
+		BonjourEnabled:     true,
 		MovieFilenameCheck: "enforce",
 
 		MovieRequireHomeRelease: true,

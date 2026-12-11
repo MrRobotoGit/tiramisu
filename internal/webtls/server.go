@@ -62,6 +62,15 @@ func (s *Server) CertPEM() []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.store.CADER()})
 }
 
+// Fingerprint is the SHA-256 of the local CA, colon hex, the one certificate clients pin;
+// "" with HTTPS off or with the user's own certificate (clients use system trust).
+func (s *Server) Fingerprint() string {
+	if s.store == nil || s.store.OwnFiles() {
+		return ""
+	}
+	return s.store.Info().Fingerprint
+}
+
 // ListenAndServe on addr. With HTTPS off it is the plain server of before, unchanged.
 func (s *Server) ListenAndServe(addr string, h http.Handler) error {
 	if s.store == nil {

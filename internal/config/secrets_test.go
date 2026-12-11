@@ -9,14 +9,15 @@ import (
 func TestRedactedHidesSecrets(t *testing.T) {
 	var c Config
 	c.Plex.Token, c.TMDBAPIKey, c.Prowlarr.APIKey = "plex-secret", "tmdb-secret", "prowlarr-secret"
+	c.MDBListAPIKey = "mdblist-secret"
 	b, _ := json.Marshal(c.Redacted())
 	s := string(b)
-	for _, secret := range []string{"plex-secret", "tmdb-secret", "prowlarr-secret"} {
+	for _, secret := range []string{"plex-secret", "tmdb-secret", "prowlarr-secret", "mdblist-secret"} {
 		if strings.Contains(s, secret) {
 			t.Fatalf("%s exposed", secret)
 		}
 	}
-	if !strings.Contains(s, `"secrets_configured":{"plex.token":true,"tmdb_api_key":true,"prowlarr.api_key":true}`) {
+	if !strings.Contains(s, `"secrets_configured":{"plex.token":true,"tmdb_api_key":true,"prowlarr.api_key":true,"mdblist_api_key":true}`) {
 		t.Fatalf("flags missing: %s", s)
 	}
 	if c.Plex.Token != "plex-secret" {
@@ -28,7 +29,8 @@ func TestRedactedHidesSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	back.KeepSecrets(&c)
-	if back.Plex.Token != "plex-secret" || back.TMDBAPIKey != "tmdb-secret" || back.Prowlarr.APIKey != "prowlarr-secret" {
+	if back.Plex.Token != "plex-secret" || back.TMDBAPIKey != "tmdb-secret" || back.Prowlarr.APIKey != "prowlarr-secret" ||
+		back.MDBListAPIKey != "mdblist-secret" {
 		t.Fatal("secrets lost on save")
 	}
 	back.TMDBAPIKey = "new"

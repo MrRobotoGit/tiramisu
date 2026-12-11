@@ -340,6 +340,10 @@ func (h *handlers) createToken(w http.ResponseWriter, r *http.Request) {
 	if c.Scope == "" {
 		c.Scope = ScopeMCP // the narrower one
 	}
+	if c.Scope == ScopePlayer {
+		writeJSON(w, 400, map[string]string{"error": "player tokens are created by pairing a player, not here"})
+		return
+	}
 	name := strings.TrimSpace(c.Name)
 	id, tok, err := h.s.CreateToken(name, c.Scope)
 	if err != nil {

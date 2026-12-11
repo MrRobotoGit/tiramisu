@@ -1,6 +1,7 @@
 // Package clients answers "who is watching this torrent": the playing device as the media
 // server names it (Plex /status/sessions, Jellyfin /Sessions), or, for players that read the
-// Samba share directly (Infuse), the SMB client address from smbstatus.
+// Samba share directly (Infuse), the SMB client address from smbstatus. A paired Tiramisu app
+// is named after its device, over HTTP or Samba.
 package clients
 
 import (
@@ -20,7 +21,7 @@ import (
 	"time"
 )
 
-// Client is one stream's reader. Source is "plex", "jellyfin" or "smb".
+// Client is one stream's reader. Source is "plex", "jellyfin", "tiramisu" or "smb".
 type Client struct {
 	Hash    string `json:"hash"`
 	Source  string `json:"source"`
@@ -41,9 +42,23 @@ type Config struct {
 	Token      string
 	// Resolve maps a virtual .mkv basename to its torrent hash; "" when it is not playing.
 	Resolve func(basename string) string
+	// ResolveApp maps a title an app session plays to its hash, open or not; nil uses Resolve.
+	ResolveApp func(basename string) string
 	// Active reports whether any file is being played; without it smbstatus is not run.
 	Active func() bool
+	// Apps lists what the paired Tiramisu apps are playing.
+	Apps func() []AppReader
+	// Paired maps a paired app's address to its device name.
+	Paired func() map[string]string
 }
+
+// AppReader is a title a paired Tiramisu app is playing. File is its virtual .mkv path.
+type AppReader struct {
+	File, Name, Address string
+}
+
+// appDevice is how a paired app is shown: "Apple TV - Tiramisu".
+func appDevice(name string) string { return firstNonEmpty(name, "Apple TV") + " - Tiramisu" }
 
 const (
 	cacheTTL      = 5 * time.Second
@@ -137,6 +152,19 @@ func (s *Service) Clients(ctx context.Context) []Client {
 		if c.Hash != "" {
 			if _, dup := byHash[c.Hash]; !dup {
 				byHash[c.Hash] = c
+			}
+		}
+	}
+	// The app's own report comes before Samba: one entry when it reads the share.
+	if cfg.Apps != nil {
+		resolveApp := cfg.ResolveApp
+		if resolveApp == nil {
+			resolveApp = cfg.Resolve
+		}
+		for _, a := range cfg.Apps() {
+			h := resolveApp(path.Base(filepathSlash(a.File)))
+			if _, dup := byHash[h]; h != "" && !dup {
+				byHash[h] = Client{Hash: h, Source: "tiramisu", Device: appDevice(a.Name), Address: a.Address}
 			}
 		}
 	}
@@ -362,6 +390,10 @@ func (s *Service) querySmb(cfg Config, serverAddrs map[string]bool) ([]Client, e
 	s.mu.Lock()
 	s.smbPIDs, s.smbServer = ipByPID, serverAddrs
 	s.mu.Unlock()
+	var paired map[string]string
+	if cfg.Paired != nil {
+		paired = cfg.Paired()
+	}
 	var out []Client
 	for _, f := range locks.OpenFiles {
 		hash := cfg.Resolve(path.Base(f.Filename))
@@ -380,7 +412,11 @@ func (s *Service) querySmb(cfg Config, serverAddrs map[string]bool) ([]Client, e
 			if ip == "" || serverAddrs[ip] {
 				continue
 			}
-			out = append(out, Client{Hash: hash, Source: "smb", Device: s.name(ip), Address: ip})
+			if name, ok := paired[ip]; ok {
+				out = append(out, Client{Hash: hash, Source: "tiramisu", Device: appDevice(name), Address: ip})
+			} else {
+				out = append(out, Client{Hash: hash, Source: "smb", Device: s.name(ip), Address: ip})
+			}
 			break
 		}
 	}

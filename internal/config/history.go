@@ -15,7 +15,7 @@ type Change struct {
 	Secret bool   `json:"secret,omitempty"`
 }
 
-var secretKeys = map[string]bool{"plex.token": true, "tmdb_api_key": true, "prowlarr.api_key": true}
+var secretKeys = map[string]bool{"plex.token": true, "tmdb_api_key": true, "prowlarr.api_key": true, "mdblist_api_key": true}
 
 // liveKeys apply without a restart (applyConfig, or read through gc() on every use); every
 // other key is captured at start-up by the mount, the syncers or the clients.

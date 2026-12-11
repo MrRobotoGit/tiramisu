@@ -33,7 +33,7 @@ var (
 	ErrNotFound       = errors.New("not found")
 	ErrBadUsername    = errors.New("username must be 1-64 characters, no surrounding spaces")
 	ErrBadName        = errors.New("name must be 1-64 characters")
-	ErrBadScope       = errors.New(`scope must be "mcp" or "api"`)
+	ErrBadScope       = errors.New(`scope must be "mcp", "api" or "player"`)
 )
 
 // bcryptSlots bounds concurrent bcrypt work: each hash costs a Pi 4 core for ~0.3 s.
@@ -87,10 +87,12 @@ type cacheEntry struct {
 }
 
 // Token scopes: an MCP token opens /mcp and nothing else, an API token the HTTP API
-// and not /mcp. Neither manages tokens or the sign-in: that needs a browser session.
+// and not /mcp, a player token /api/player/v1 only. None manages tokens or the sign-in:
+// that needs a browser session.
 const (
-	ScopeMCP = "mcp"
-	ScopeAPI = "api"
+	ScopeMCP    = "mcp"
+	ScopeAPI    = "api"
+	ScopePlayer = "player"
 )
 
 type Service struct {
@@ -111,9 +113,10 @@ type Service struct {
 	now        func() time.Time
 	logf       func(string, ...any)
 
-	mu    sync.Mutex
-	cache map[string]*cacheEntry
-	gen   uint64 // bumped by every invalidation; a DB read older than it is not cached
+	mu          sync.Mutex
+	cache       map[string]*cacheEntry
+	revokeHooks []func(metadb.AuthToken)
+	gen         uint64 // bumped by every invalidation; a DB read older than it is not cached
 
 	opMu sync.Mutex // serialises setup/enable/disable/password
 }
@@ -501,8 +504,13 @@ func (s *Service) AuthenticateToken(tok, ip string) (scope string, ok bool) {
 
 // AuthenticateTokenNamed is AuthenticateToken that also returns the token's name.
 func (s *Service) AuthenticateTokenNamed(tok, ip string) (scope, name string, ok bool) {
+	_, scope, name, ok = s.authenticateToken(tok, ip)
+	return scope, name, ok
+}
+
+func (s *Service) authenticateToken(tok, ip string) (id int64, scope, name string, ok bool) {
 	if s.store == nil || !strings.HasPrefix(tok, tokenPrefixLiteral) || len(tok) != len(tokenPrefixLiteral)+43 {
-		return "", "", false
+		return 0, "", "", false
 	}
 	h := hashSecret(tok)
 	key := "t:" + h
@@ -511,7 +519,7 @@ func (s *Service) AuthenticateTokenNamed(tok, ip string) (scope, name string, ok
 	if e == nil {
 		t, found, err := s.store.GetAuthTokenByHash(h)
 		if err != nil || !found {
-			return "", "", false
+			return 0, "", "", false
 		}
 		e = &cacheEntry{at: now, tokenID: t.ID, scope: t.Scope, name: t.Name, lastTouch: time.Unix(t.LastUsed, 0)}
 		s.store_(key, e, gen, now)
@@ -519,7 +527,7 @@ func (s *Service) AuthenticateTokenNamed(tok, ip string) (scope, name string, ok
 	if s.claimTouch(e, tokenTouch, now) {
 		_ = s.store.TouchAuthToken(e.tokenID, now.Unix(), ip)
 	}
-	return e.scope, e.name, true
+	return e.tokenID, e.scope, e.name, true
 }
 
 func (s *Service) Sessions() ([]metadb.AuthSession, error) {
@@ -546,7 +554,7 @@ func (s *Service) CreateToken(name, scope string) (int64, string, error) {
 	if name == "" || utf8.RuneCountInString(name) > 64 {
 		return 0, "", ErrBadName
 	}
-	if scope != ScopeMCP && scope != ScopeAPI {
+	if scope != ScopeMCP && scope != ScopeAPI && scope != ScopePlayer {
 		return 0, "", ErrBadScope
 	}
 	tok := newToken()
@@ -562,11 +570,29 @@ func (s *Service) Tokens() ([]metadb.AuthToken, error) {
 	return s.store.ListAuthTokens()
 }
 
+// OnTokenRevoked registers f, called after a token is revoked with the row it had.
+func (s *Service) OnTokenRevoked(f func(metadb.AuthToken)) {
+	s.mu.Lock()
+	s.revokeHooks = append(s.revokeHooks, f)
+	s.mu.Unlock()
+}
+
 func (s *Service) RevokeToken(id int64) error {
 	if s.store == nil {
 		return ErrUnavailable
 	}
+	var gone metadb.AuthToken
+	if list, err := s.store.ListAuthTokens(); err == nil {
+		for _, t := range list {
+			if t.ID == id {
+				gone = t
+			}
+		}
+	}
 	ok, err := s.store.DeleteAuthToken(id)
+	if err == nil && ok && gone.ID == id {
+		defer s.tokenRevoked(gone)
+	}
 	s.clearCache()
 	s.forgetCleartext(id)
 	if err != nil {
@@ -576,6 +602,15 @@ func (s *Service) RevokeToken(id int64) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (s *Service) tokenRevoked(t metadb.AuthToken) {
+	s.mu.Lock()
+	hooks := append([]func(metadb.AuthToken){}, s.revokeHooks...)
+	s.mu.Unlock()
+	for _, f := range hooks {
+		f(t)
+	}
 }
 
 // Reset clears user, sessions and tokens and removes the marker. Used by --reset-auth.

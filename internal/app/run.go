@@ -24,6 +24,7 @@ import (
 	"tiramisu/internal/auth"
 	"tiramisu/internal/autoremove"
 	"tiramisu/internal/blocklist"
+	"tiramisu/internal/bonjour"
 	"tiramisu/internal/bridge"
 	"tiramisu/internal/cache"
 	"tiramisu/internal/catalog"
@@ -43,6 +44,7 @@ import (
 	"tiramisu/internal/monitor/collector"
 	"tiramisu/internal/monitor/dashboard"
 	"tiramisu/internal/natpmp"
+	"tiramisu/internal/player"
 	"tiramisu/internal/preload"
 	"tiramisu/internal/prowlarr"
 	"tiramisu/internal/ratelimit"
@@ -778,6 +780,7 @@ func Run(version string) {
 		}
 	}
 
+	var appReaders *player.Readers // what the paired apps play, for /api/clients
 	// Library API (external clients)
 	// Same work the sync engines do for one title, without the discovery: register the
 	// torrent, wait for its file list, write the stub. It exists so an agent that has
@@ -877,6 +880,7 @@ func Run(version string) {
 		}
 		library.NewHandler(libMgr).Mount(http.DefaultServeMux)
 		lv := libraryview.Register(http.DefaultServeMux, libraryview.Deps{Cache: stateDB, LocalChange: libMgr.LocalChange, Library: libMgr, DB: stateDB, Logf: logger.Printf, MediaServer: func() (string, string) { return gc().MediaServerType, gc().Plex.URL }, TMDBKey: func() string { return gc().TMDBAPIKey }, PosterDir: filepath.Join(GetStateDir(), "posters"), Remove: libMgr.Remove, TV: func() any { return sched.Job("tv") }, TVHeld: func() string { return sched.Held("tv") }, BlacklistHash: func(h string) error { return globalTorrentRemover.BlacklistHash(h) }})
+		appReaders = player.Register(http.DefaultServeMux, player.NewDeps(player.Wiring{Auth: authSvc, ClientIP: func(r *http.Request) string { return auth.ClientIP(r, authTrusted) }, TMDBKey: func() string { return gc().TMDBAPIKey }, MDBListKey: func() string { return gc().MDBListAPIKey }, CAFingerprint: tlsSrv.Fingerprint, List: libMgr.List, DB: stateDB, Mount: func() string { return virtualMountPath }, Playback: appPlayback{}, MediaServer: func() (string, string, string) { return gc().MediaServerType, gc().Plex.URL, gc().Plex.Token }, Logf: logger.Printf, Title: lv.Title}))
 		mcp.Register(http.DefaultServeMux, mcp.Deps{
 			Library:   libMgr,
 			Config:    gc,
@@ -902,15 +906,18 @@ func Run(version string) {
 		gc().MetricsPort,
 		logsDir,
 	)
-	dashHandler := dashboard.New(monCollector, logsDir)
-	http.HandleFunc("/dashboard", dashHandler.Dashboard)
-	http.HandleFunc("/api/health", dashHandler.Health)
-	http.HandleFunc("/api/torrents", dashHandler.Torrents)
-	http.HandleFunc("/api/speed-history", dashHandler.SpeedHistory)
-	http.HandleFunc("/api/shield-events", dashHandler.ShieldEvents)
-	http.HandleFunc("/api/logs", dashHandler.Logs)
-	http.HandleFunc("/api/plex-thumb", dashHandler.PlexThumb)
-	http.HandleFunc("/api/kill-stream/", dashHandler.KillStream)
+	dashboard.New(monCollector, logsDir).Mount(http.DefaultServeMux)
+	// registryHash is the hash of a title with a playback session, its file open or not.
+	registryHash := func(base string) (hash string) {
+		playbackRegistry.Range(func(key, value interface{}) bool {
+			if filepath.Base(key.(string)) == base {
+				hash = value.(*PlaybackState).Hash
+				return false
+			}
+			return true
+		})
+		return hash
+	}
 	clientSvc := clients.New(func() clients.Config {
 		return clients.Config{
 			ServerType: gc().MediaServerType,
@@ -920,7 +927,9 @@ func Run(version string) {
 				activeHandles.Range(func(_, _ interface{}) bool { playing = true; return false })
 				return playing
 			},
+			Apps: appReaders.AppReaders, Paired: appReaders.Paired,
 			// Only files open right now: playbackRegistry keeps entries for minutes after close.
+			ResolveApp: registryHash,
 			Resolve: func(base string) (hash string) {
 				open := false
 				activeHandles.Range(func(key, _ interface{}) bool {
@@ -933,14 +942,7 @@ func Run(version string) {
 				if !open {
 					return ""
 				}
-				playbackRegistry.Range(func(key, value interface{}) bool {
-					if filepath.Base(key.(string)) == base {
-						hash = value.(*PlaybackState).Hash
-						return false
-					}
-					return true
-				})
-				return hash
+				return registryHash(base)
 			},
 		}
 	})
@@ -958,6 +960,7 @@ func Run(version string) {
 		}
 	}()
 
+	stopBonjour := bonjour.Announce(gc().BonjourEnabled, bonjour.InstanceName(), gc().MetricsPort, tlsSrv.Running(), logger.Printf)
 	// Graceful shutdown: saves inode map and sync caches before exit.
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
@@ -991,6 +994,7 @@ func Run(version string) {
 		// because defer statements are bypassed by os.Exit().
 		backgroundStopOnce.Do(func() { close(backgroundStopChan) })
 		friendlib.Shutdown()
+		stopBonjour()
 
 		if globalRateLimiter != nil {
 			globalRateLimiter.Stop()

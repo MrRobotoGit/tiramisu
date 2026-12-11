@@ -37,7 +37,7 @@ type Group struct {
 // Common are the answers any endpoint can give, shown once above the groups.
 var Common = []Status{
 	{401, `sign-in on and no valid token: {"error":"unauthorized"}`},
-	{403, "a token of the wrong type: MCP tokens open /mcp only, API tokens everything else but /mcp and /api/auth"},
+	{403, "a token of the wrong type: MCP tokens open /mcp only, player tokens /api/player/v1 and POST /api/library/remove only, API tokens everything else but /mcp and /api/auth"},
 	{302, "same, for a browser asking for a page: redirect to /login"},
 	{403, "a write sent by a browser from another site, sign-in on or off. Behind a plain-HTTP proxy that rewrites Host, list it in auth_trusted_proxies and have it send X-Forwarded-Host"},
 	{503, "sign-in state unreadable: run tiramisu --reset-auth"},
@@ -684,6 +684,166 @@ var Groups = []Group{
 			Example:  "curl -X PUT -d '{\"name\":\"anna\"}' {{ORIGIN}}/api/friends/self",
 			OK:       204,
 			Errors:   []Status{{400, "bad_json or bad_name"}, {403, "no Control Panel session"}},
+		},
+	}},
+	{ID: "player", Name: "Player", Desc: "Pair a Tiramisu player app, then list and read the library, report playback, keep watch progress and get a credential for the media server. The device starts a pairing and shows its code; the user approves it in the Control Panel, signed in, and the device collects its player token once. " +
+		"Pairings live in memory for 10 minutes. A player token opens /api/player/v1 and POST /api/library/remove only, and is required there even with sign-in off; revoke it with DELETE /api/auth/tokens/{id}. Errors are {\"error\":\"…\"}.", Endpoints: []Endpoint{
+		{
+			Method: "POST", Path: "/api/player/v1/pair", Summary: "Start a pairing",
+			Desc: "Needs no token. The code is shown on the device and next to the request in the Control Panel, to match the two. " +
+				"Five starts per minute per address; at most 8 pairings wait at once, the oldest is dropped first.",
+			ParamsIn: "body",
+			Params:   []Param{{"name", "string", true, "the device's name, 1-53 characters, no control characters; the token is named \"<name> (Apple TV)\""}},
+			Example:  "curl -X POST -d '{\"name\":\"Living Room\"}' {{ORIGIN}}/api/player/v1/pair",
+			Response: "{\"id\": \"Vb3kQx…\", \"code\": \"483 912\", \"expires_in\": 600}",
+			OK:       201,
+			Errors:   []Status{{400, "bad json or bad name"}, {429, "too many pairing requests from this address"}},
+		},
+		{
+			Method: "GET", Path: "/api/player/v1/pair/{id}", Summary: "Poll a pairing",
+			Desc: "Needs no token: the id is the secret. 202 {\"state\": \"pending\"} while waiting; 200 with the token once approved, and only once: " +
+				"the token is created by this poll and the next one answers 404. tmdb_key is the TMDB key the engine uses, for artwork; " +
+				"mdblist_key is the MDBList key (mdblist_api_key), for ratings, empty when unset. Keys set later: GET /api/player/v1/keys.",
+			Example:  "curl {{ORIGIN}}/api/player/v1/pair/Vb3kQx…",
+			Response: "{\"state\": \"pending\"}\n\n{\"state\": \"approved\", \"token\": \"tmr_…\", \"tmdb_key\": \"…\", \"mdblist_key\": \"…\"}",
+			OK:       200,
+			Errors:   []Status{{404, "unknown, expired, denied or already collected"}, {500, "the token could not be created; the pairing stays approved, poll again"}},
+		},
+		{
+			Method: "GET", Path: "/api/player/v1/pairings", Summary: "List the pairings waiting for a decision",
+			Desc: "Control Panel session only (or sign-in off); no token opens it. created is unix time; ca_fingerprint is the SHA-256 " +
+				"of the local CA the engine serves HTTPS with, colon hex, the one certificate the app pins; empty without HTTPS " +
+				"or with your own certificate (the app then relies on system trust).",
+			Example:  "curl {{ORIGIN}}/api/player/v1/pairings",
+			Response: "[{\"id\": \"Vb3kQx…\", \"name\": \"Living Room\", \"code\": \"483 912\", \"ip\": \"192.168.1.50\", \"created\": 1796400000, \"ca_fingerprint\": \"3A:F1:…\"}]",
+			OK:       200,
+			Errors:   []Status{{401, "no Control Panel session"}},
+		},
+		{
+			Method: "POST", Path: "/api/player/v1/pairings/{id}/approve", Summary: "Approve a pairing",
+			Desc:    "Marks it approved; the device's next poll creates and collects the player token. Control Panel session only.",
+			Example: "curl -X POST {{ORIGIN}}/api/player/v1/pairings/Vb3kQx…/approve",
+			OK:      204,
+			Errors:  []Status{{401, "no Control Panel session"}, {404, "unknown, expired or already decided"}},
+		},
+		{
+			Method: "POST", Path: "/api/player/v1/pairings/{id}/deny", Summary: "Refuse a pairing",
+			Desc:    "Drops it: the device's next poll answers 404. Control Panel session only.",
+			Example: "curl -X POST {{ORIGIN}}/api/player/v1/pairings/Vb3kQx…/deny",
+			OK:      204,
+			Errors:  []Status{{401, "no Control Panel session"}, {404, "unknown, expired or already decided"}},
+		},
+		{
+			Method: "GET", Path: "/api/player/v1/file", Summary: "Read a title's bytes",
+			Desc: "Player token required. Standard HTTP ranges (bytes=a-b, bytes=-n) and HEAD for the size; Accept-Ranges: bytes. " +
+				"Each session keeps one open file, shared by its concurrent requests; it closes 90 s after the session's last request ends, " +
+				"or as soon as the session asks for another title. Use one session id per playback.",
+			ParamsIn: "query",
+			Params: []Param{
+				{"path", "string", true, "the title's library FUSE path, e.g. movies/Dune (2021)/Dune.mkv"},
+				{"session", "string", true, "an id the player picks for this playback, up to 128 bytes"},
+			},
+			Example: "curl -H 'Authorization: Bearer tmr_…' -H 'Range: bytes=0-1023' '{{ORIGIN}}/api/player/v1/file?path=movies%2FDune%20(2021)%2FDune.mkv&session=7f3a'",
+			OK:      206,
+			Errors: []Status{{400, "session missing or too long"}, {401, "no valid token"}, {403, "not a player token"},
+				{404, "not a library title"}, {416, "range not satisfiable"}, {503, "library not mounted, or the title could not be opened"}},
+		},
+		{
+			Method: "GET", Path: "/api/player/v1/titles", Summary: "List the library's titles",
+			Desc: "Player token required. Every movie and episode, newest first; path is the id the other player endpoints take. " +
+				"kind is movie or episode; episodes carry show, show_imdb (when the engine knows it), season and episode, and year is the show's. " +
+				"added_ns is when the title entered the library; ready is false when the reaper found no peers for the release. " +
+				"The list is rebuilt at most every 30 s. etag names the full list, also with since: send it back as If-None-Match for a 304 when nothing changed. " +
+				"Use since for quick refreshes and the full list to notice removals. Fields are only ever added.",
+			ParamsIn: "query",
+			Params:   []Param{{"since", "integer", false, "only titles with added_ns greater than this"}},
+			Example:  "curl -H 'Authorization: Bearer tmr_…' '{{ORIGIN}}/api/player/v1/titles?since=1796400000000000000'",
+			Response: "{\"titles\": [{\"path\": \"tv/Dark (2017)/Season.01/1a2b3c4d_Dark_S01E02.mkv\", \"kind\": \"episode\", \"show\": \"Dark\", " +
+				"\"show_imdb\": \"tt5753856\", \"season\": 1, \"episode\": 2, \"year\": 2017, \"size\": 1862270976, \"added_ns\": 1796400123000000000, \"ready\": true}], " +
+				"\"etag\": \"9f2c…\"}",
+			OK: 200,
+			Errors: []Status{{304, "If-None-Match equals the current etag"}, {400, "since is not a non-negative integer"},
+				{401, "no valid token"}, {403, "not a player token"}, {503, "the library could not be read"}},
+		},
+		{
+			Method: "POST", Path: "/api/player/v1/events", Summary: "Report playback events",
+			Desc: "Player token required. start and progress tell the engine the title is playing and raise its download priority (repeats are harmless); " +
+				"pause changes nothing in the engine; stop ends the playback. The title must have been opened through /api/player/v1/file first. " +
+				"An event that carries both position and duration (seconds) also stores them as the title's watch state when it has an IMDb id; the watched flag is left as it was. " +
+				"Without both, stored progress is left alone.",
+			ParamsIn: "body",
+			Params: []Param{
+				{"session", "string", true, "the session id used for /api/player/v1/file, up to 128 bytes"},
+				{"path", "string", true, "the title's library FUSE path"},
+				{"event", "string", true, "start, progress, pause or stop"},
+				{"position", "number", false, "playback position in seconds"},
+				{"duration", "number", false, "title duration in seconds"},
+			},
+			Example: "curl -X POST -H 'Authorization: Bearer tmr_…' -d '{\"session\":\"7f3a\",\"path\":\"movies/Dune (2021)/Dune.mkv\",\"event\":\"progress\",\"position\":123.4,\"duration\":9300}' {{ORIGIN}}/api/player/v1/events",
+			OK:      204,
+			Errors: []Status{{400, "malformed body, session missing, unknown event, negative time or position more than 1 s past duration"}, {401, "no valid token"}, {403, "not a player token"},
+				{404, "not a library title"}, {409, `{"error":"not open"}: the title has no playback yet, read it first`}, {413, "body over 4 KiB"},
+				{500, "the engine refused the change"}},
+		},
+		{
+			Method: "GET", Path: "/api/player/v1/watch", Summary: "List watch states",
+			Desc: "Player token required. Where each title was left, keyed by IMDb id: ttNNNNNNN for a film, the show's id plus :SxxEyy for an episode. " +
+				"Positions are seconds, updated is Unix seconds. States outlive the release: a title replaced or removed keeps its row.",
+			Example:  "curl -H 'Authorization: Bearer tmr_…' {{ORIGIN}}/api/player/v1/watch",
+			Response: "{\"items\": [{\"key\": \"tt5753856:S01E02\", \"position\": 1312.5, \"duration\": 3120, \"watched\": false, \"updated\": 1796400123}]}",
+			OK:       200,
+			Errors:   []Status{{401, "no valid token"}, {403, "not a player token"}, {503, "the state DB could not be read"}},
+		},
+		{
+			Method: "PUT", Path: "/api/player/v1/watch", Summary: "Store a watch state",
+			Desc:     "Player token required. Replaces the item's state, watched flag included. updated defaults to now.",
+			ParamsIn: "body",
+			Params: []Param{
+				{"key", "string", true, "ttNNNNNNN (7-10 digits) or ttNNNNNNN:SxxEyy (2-3 digit episode, the show's id)"},
+				{"position", "number", true, "seconds"},
+				{"duration", "number", true, "seconds"},
+				{"watched", "boolean", false, "the app decides when a title counts as watched"},
+				{"updated", "integer", false, "Unix seconds"},
+			},
+			Example: "curl -X PUT -H 'Authorization: Bearer tmr_…' -d '{\"key\":\"tt1160419\",\"position\":9100,\"duration\":9300,\"watched\":true}' {{ORIGIN}}/api/player/v1/watch",
+			OK:      204,
+			Errors: []Status{{400, "malformed body, bad key, negative value or position more than 1 s past duration"}, {401, "no valid token"}, {403, "not a player token"},
+				{413, "body over 4 KiB"}, {503, "the state DB could not be written"}},
+		},
+		{
+			Method: "GET", Path: "/api/player/v1/mediaserver", Summary: "Get a credential for the media server",
+			Desc: "Player token required. A credential of this device's own for the configured Plex or Jellyfin, so the app plays from it directly; Tiramisu's admin token never leaves the server. " +
+				"Plex: a transient token from the server (up to 48 h, gone if Plex restarts), served from cache until an hour before expires_at. " +
+				"Jellyfin: an API key named Tiramisu-<token id> <device>, reused on every call, expires_at 0, deleted when the player token is revoked. " +
+				"A media server configured as localhost is answered with the host the device reached Tiramisu on. After a 401 from the media server, call again with refresh=1.",
+			ParamsIn: "query",
+			Params:   []Param{{"refresh", "string", false, "1 skips the cache and asks the media server again"}},
+			Example:  "curl -H 'Authorization: Bearer tmr_…' {{ORIGIN}}/api/player/v1/mediaserver",
+			Response: "{\"type\": \"plex\", \"url\": \"http://192.168.1.5:32400\", \"name\": \"Living Room\", \"token\": \"transient-…\", \"expires_at\": 1796569200}",
+			OK:       200,
+			Errors: []Status{{401, "no valid token"}, {403, "not a player token"}, {404, "no media server configured"},
+				{502, "the media server could not be reached or refused the admin token"}},
+		},
+		{
+			Method: "GET", Path: "/api/player/v1/keys", Summary: "Get the API keys the app uses",
+			Desc: "Player token required. The same keys the pairing hands out, read from the current configuration, so a paired device picks up a key set or changed later " +
+				"without pairing again. tmdb_key is for artwork, mdblist_key (mdblist_api_key) for ratings; a key not set is an empty string.",
+			Example:  "curl -H 'Authorization: Bearer tmr_…' {{ORIGIN}}/api/player/v1/keys",
+			Response: "{\"tmdb_key\": \"…\", \"mdblist_key\": \"…\"}",
+			OK:       200,
+			Errors:   []Status{{401, "no valid token"}, {403, "not a player token"}},
+		},
+		{
+			Method: "GET", Path: "/api/player/v1/title", Summary: "Get what the engine knows of a film file",
+			Desc: "Player token required. The facts the Library drawer shows: ready is instant (head and tail on the SSD), cold or dead (no peers); " +
+				"the torrent name, size, duration and average bitrate read from the MKV header on the SSD, head bytes cached and whether the tail is, " +
+				"when it was added and last played, and the failed swarm checks. Films only.",
+			Params:   []Param{{"path", "string", true, "the FUSE-relative path, as /api/player/v1/titles lists it"}},
+			ParamsIn: "query",
+			Example:  "curl -H 'Authorization: Bearer tmr_…' '{{ORIGIN}}/api/player/v1/title?path=movies%2FDune_2021_2160p_DV_1a2b3c4d.mkv'",
+			Response: "{\"ready\": \"instant\", \"release\": \"Dune.2021.2160p…\", \"tags\": [\"4K\", \"DV\"], \"audio\": [\"Atmos\"], \"size\": 61203456789, \"duration_sec\": 9339, \"bitrate_kbps\": 52421, \"head_bytes\": 67108864, \"tail_ready\": true, \"added_ns\": 1764500000000000000, \"last_used\": 1764900000}",
+			OK:       200,
+			Errors:   []Status{{400, "path missing"}, {401, "no valid token"}, {403, "not a player token"}, {404, "no film at that path"}},
 		},
 	}},
 }

@@ -358,6 +358,9 @@ CREATE TABLE IF NOT EXISTS metadata_failures (
 	if err := d.execMusicStateSchema(); err != nil {
 		return err
 	}
+	if err := d.execWatchSchema(); err != nil {
+		return err
+	}
 	return d.execAudioSchema()
 }
 

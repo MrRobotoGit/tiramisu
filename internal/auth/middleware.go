@@ -59,10 +59,23 @@ func SessionFrom(r *http.Request) string {
 	return v
 }
 
-func exempt(path string) bool {
+// SignedIn reports a Control Panel session, or sign-in off. A bearer token never counts:
+// Wrap sets the session only for requests that came with the cookie alone.
+func (s *Service) SignedIn(r *http.Request) bool {
+	return !s.Enabled() || SessionFrom(r) != ""
+}
+
+func exempt(method, path string) bool {
 	switch path {
 	case "/plex/webhook", "/webhook", "/login", "/api/auth/login", "/api/auth/status":
 		return true
+	}
+	// Exactly the pairing start and poll routes: the device has no token yet.
+	if method == http.MethodPost && path == "/api/player/v1/pair" {
+		return true
+	}
+	if id, ok := strings.CutPrefix(path, "/api/player/v1/pair/"); ok && method == http.MethodGet {
+		return id != "" && !strings.Contains(id, "/")
 	}
 	return strings.HasPrefix(path, "/ui/")
 }
@@ -110,7 +123,7 @@ func Wrap(s *Service, trusted []netip.Prefix, next http.Handler) http.Handler {
 			http.Error(w, "authentication state unavailable: stop the service, run tiramisu --reset-auth, start it again", http.StatusServiceUnavailable)
 			return
 		}
-		if !s.Enabled() || exempt(path) {
+		if !s.Enabled() || exempt(r.Method, path) {
 			// Sign-in off: nothing is checked, but a token still names who made a change.
 			if tok := bearer(r); tok != "" && !s.Enabled() {
 				if s.IsInternal(tok) {
@@ -185,6 +198,12 @@ func scopeRefusal(scope, path string) string {
 	case strings.HasPrefix(path, "/api/gostorm/history") || path == "/api/gostorm/rollback",
 		strings.HasPrefix(path, "/api/tentacle/history") || path == "/api/tentacle/rollback":
 		return "the Tentacle settings history and rollback are for the Control Panel, signed in"
+	case scope == ScopePlayer:
+		// The paired app also deletes titles from their page, through the library API.
+		if strings.HasPrefix(path, "/api/player/v1/") || path == "/api/library/remove" {
+			return ""
+		}
+		return "this is a player token: it opens /api/player/v1 and /api/library/remove only"
 	case scope == ScopeMCP && path != "/mcp":
 		return "this is an MCP token: it opens /mcp only. Create an API token in Access for the HTTP API"
 	case scope == ScopeAPI && path == "/mcp":

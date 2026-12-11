@@ -56,6 +56,8 @@ func newStore(st Settings, stateDir string, logf func(string, ...any)) (*store, 
 	if caNew {
 		logf("[TLS] new local CA in %s: trust ca.pem once on each client (Control Panel › Access › HTTPS)", dir)
 	}
+	// Send the CA too: clients that pin it (the tvOS app) only see what the handshake carries.
+	pair.Certificate = append(pair.Certificate[:1:1], caDER)
 	s.cur.Store(&loaded{&pair, caDER, infoOf(&pair, caDER, "self-signed", filepath.Join(dir, "cert.pem"))})
 	return s, nil
 }

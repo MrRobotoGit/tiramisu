@@ -13,6 +13,7 @@ type SecretsConfigured struct {
 	PlexToken      bool `json:"plex.token"`
 	TMDBAPIKey     bool `json:"tmdb_api_key"`
 	ProwlarrAPIKey bool `json:"prowlarr.api_key"`
+	MDBListAPIKey  bool `json:"mdblist_api_key"`
 }
 
 // RedactedView is what GET /api/config returns.
@@ -28,8 +29,9 @@ func (c *Config) Redacted() RedactedView {
 		PlexToken:      c.Plex.Token != "",
 		TMDBAPIKey:     c.TMDBAPIKey != "",
 		ProwlarrAPIKey: c.Prowlarr.APIKey != "",
+		MDBListAPIKey:  c.MDBListAPIKey != "",
 	}
-	v.Plex.Token, v.TMDBAPIKey, v.Prowlarr.APIKey = "", "", ""
+	v.Plex.Token, v.TMDBAPIKey, v.Prowlarr.APIKey, v.MDBListAPIKey = "", "", "", ""
 	return v
 }
 
@@ -43,6 +45,9 @@ func (c *Config) KeepSecrets(old *Config) {
 	}
 	if c.Prowlarr.APIKey == "" {
 		c.Prowlarr.APIKey = old.Prowlarr.APIKey
+	}
+	if c.MDBListAPIKey == "" {
+		c.MDBListAPIKey = old.MDBListAPIKey
 	}
 }
 

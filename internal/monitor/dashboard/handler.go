@@ -34,6 +34,18 @@ func New(c *collector.Collector, logsDir string) *Handler {
 	return &Handler{collector: c, logsDir: logsDir}
 }
 
+// Mount registers the page and its API endpoints on mux.
+func (h *Handler) Mount(mux *http.ServeMux) {
+	mux.HandleFunc("/dashboard", h.Dashboard)
+	mux.HandleFunc("/api/health", h.Health)
+	mux.HandleFunc("/api/torrents", h.Torrents)
+	mux.HandleFunc("/api/speed-history", h.SpeedHistory)
+	mux.HandleFunc("/api/shield-events", h.ShieldEvents)
+	mux.HandleFunc("/api/logs", h.Logs)
+	mux.HandleFunc("/api/plex-thumb", h.PlexThumb)
+	mux.HandleFunc("/api/kill-stream/", h.KillStream)
+}
+
 // Dashboard serves the HTML page.
 func (h *Handler) Dashboard(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
