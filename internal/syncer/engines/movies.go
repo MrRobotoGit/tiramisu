@@ -20,6 +20,7 @@ type MoviesSyncer struct {
 
 // MoviesSyncerConfig holds config for the Go movie engine.
 type MoviesSyncerConfig struct {
+	MovieReleaseTitleCheck  string
 	MovieRequireHomeRelease bool
 	MovieFilenameCheck      string
 
@@ -68,6 +69,7 @@ func NewMoviesSyncer(cfg MoviesSyncerConfig) *MoviesSyncer {
 	}
 
 	engineCfg := MovieEngineConfig{
+		MovieReleaseTitleCheck:  cfg.MovieReleaseTitleCheck,
 		MovieRequireHomeRelease: cfg.MovieRequireHomeRelease,
 		MovieFilenameCheck:      cfg.MovieFilenameCheck,
 

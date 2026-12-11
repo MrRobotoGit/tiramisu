@@ -19,6 +19,7 @@ type WatchlistSyncer struct {
 
 // WatchlistSyncerConfig holds config for the Go watchlist engine.
 type WatchlistSyncerConfig struct {
+	MovieReleaseTitleCheck  string
 	MovieRequireHomeRelease bool
 	MovieFilenameCheck      string
 
@@ -55,6 +56,7 @@ func NewWatchlistSyncer(cfg WatchlistSyncerConfig) *WatchlistSyncer {
 	}
 
 	engineCfg := WatchlistConfig{
+		MovieReleaseTitleCheck:  cfg.MovieReleaseTitleCheck,
 		MovieRequireHomeRelease: cfg.MovieRequireHomeRelease,
 		MovieFilenameCheck:      cfg.MovieFilenameCheck,
 

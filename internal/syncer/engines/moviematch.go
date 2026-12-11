@@ -73,11 +73,16 @@ func movieTitlesRelated(a, b string) bool {
 	return false
 }
 
-// fileMatchesMovie examines only the selected video's basename, never the uploader's
-// enclosing directory. Missing evidence is undecidable, not a mismatch.
-func fileMatchesMovie(filename string, knownTitles []string, year int) (matched, decidable bool) {
+// matchMovieName is shared by release labels and selected video filenames.
+// Missing evidence is undecidable; only known video extensions are stripped.
+func matchMovieName(filename string, knownTitles []string, year int) (matched, decidable bool, reason string) {
+	filename, _, _ = strings.Cut(filename, "\n")
 	name := path.Base(strings.ReplaceAll(filename, `\`, "/"))
-	name = strings.TrimSuffix(name, path.Ext(name))
+	ext := path.Ext(name)
+	switch strings.ToLower(ext) {
+	case ".mkv", ".mp4", ".avi", ".mov", ".m4v", ".wmv", ".webm", ".ts", ".m2ts", ".mpg", ".mpeg", ".vob", ".flv":
+		name = strings.TrimSuffix(name, ext)
+	}
 	for {
 		trimmed := reMovieSitePrefix.ReplaceAllString(reMovieGroupPrefix.ReplaceAllString(name, ""), "")
 		if trimmed == name {
@@ -93,7 +98,7 @@ func fileMatchesMovie(filename string, knownTitles []string, year int) (matched,
 		}
 	}
 	if len(known) == 0 || name == "" {
-		return true, false
+		return true, false, "undecidable"
 	}
 	equals := func(s string) bool {
 		s = movieTitleKey(s)
@@ -106,7 +111,7 @@ func fileMatchesMovie(filename string, knownTitles []string, year int) (matched,
 	}
 	// A numeric title (1917, Blade Runner 2049) is not itself a release year.
 	if equals(name) {
-		return true, true
+		return true, true, "match"
 	}
 	bounded := false
 	if loc := reMovieTechnical.FindStringIndex(name); loc != nil {
@@ -114,7 +119,7 @@ func fileMatchesMovie(filename string, knownTitles []string, year int) (matched,
 		bounded = true
 	}
 	if equals(name) {
-		return true, true
+		return true, true, "match"
 	}
 	words := strings.Fields(name)
 	fileYear := 0
@@ -134,15 +139,18 @@ func fileMatchesMovie(filename string, knownTitles []string, year int) (matched,
 	}
 	name = reMovieEdition.ReplaceAllString(name, "")
 	if name == "" || (!equals(name) && reMovieOpaque.MatchString(name)) {
-		return true, false
+		return true, false, "undecidable"
 	}
 	if !bounded && !equals(name) {
-		return true, false
+		return true, false, "undecidable"
 	}
 	// Adjacent years can reflect festival versus local theatrical release dates.
 	yearConflict := year > 0 && fileYear > 0 && (fileYear < year-1 || fileYear > year+1)
 	if equals(name) {
-		return !yearConflict, true
+		if yearConflict {
+			return false, true, "year_mismatch"
+		}
+		return true, true, "match"
 	}
 	key := movieTitleKey(name)
 	related, partial := false, false
@@ -151,13 +159,22 @@ func fileMatchesMovie(filename string, knownTitles []string, year int) (matched,
 		partial = partial || strings.HasPrefix(key, k+" ") || strings.HasPrefix(k, key+" ")
 	}
 	if !related || (partial && !yearConflict) {
-		return true, false
+		return true, false, "undecidable"
 	}
-	return false, true
+	if yearConflict {
+		return false, true, "title_and_year_mismatch"
+	}
+	return false, true, "title_mismatch"
 }
 
-// One validator is shared by the candidates for a title. TMDB is read lazily, once,
-// only after a candidate supplies a usable video file.
+// fileMatchesMovie retains the filename check's two-result interface.
+func fileMatchesMovie(filename string, knownTitles []string, year int) (matched, decidable bool) {
+	matched, decidable, _ = matchMovieName(filename, knownTitles, year)
+	return matched, decidable
+}
+
+// One validator shares lazy TMDB lookups across release and filename checks
+// for all candidates in a single title search.
 type movieFilenameValidator struct {
 	mode, imdb string
 	client     *tmdb.Client
@@ -168,7 +185,15 @@ type movieFilenameValidator struct {
 }
 
 func (v *movieFilenameValidator) allows(ctx context.Context, filename, release, hash string) bool {
-	if ctx.Err() != nil || (v.mode != "report" && v.mode != "enforce") {
+	return v.allowsName(ctx, v.mode, filename, release, hash, false)
+}
+
+func (v *movieFilenameValidator) allowsRelease(ctx context.Context, mode, release, hash string) bool {
+	return v.allowsName(ctx, mode, release, release, hash, true)
+}
+
+func (v *movieFilenameValidator) allowsName(ctx context.Context, mode, name, release, hash string, releaseCheck bool) bool {
+	if ctx.Err() != nil || (mode != "report" && mode != "enforce") {
 		return true
 	}
 	if !v.loaded {
@@ -186,17 +211,21 @@ func (v *movieFilenameValidator) allows(ctx context.Context, filename, release, 
 			}
 		}
 		if len(v.titles) == 0 {
-			v.logger.Printf("[MovieMatch] imdb=%s: title metadata unavailable; accepting undecidable filenames", v.imdb)
+			v.logger.Printf("[MovieMatch] imdb=%s: title metadata unavailable; accepting undecidable names", v.imdb)
 		}
 	}
 	// Cancellation is handled by the caller, never as a filename contradiction.
 	if ctx.Err() != nil {
 		return true
 	}
-	matched, decidable := fileMatchesMovie(filename, v.titles, v.year)
+	matched, decidable, reason := matchMovieName(name, v.titles, v.year)
 	if matched || !decidable {
 		return true
 	}
-	v.logger.Printf("[MovieMatch] mode=%s imdb=%s hash=%s file=%q release=%q: filename contradicts TMDB titles/year", v.mode, v.imdb, hash, filename, release)
-	return v.mode != "enforce"
+	if releaseCheck {
+		v.logger.Printf("[MovieReleaseMatch] mode=%s imdb=%s hash=%s release=%q expected_titles=%q expected_year=%d reason=%s", mode, v.imdb, hash, release, v.titles, v.year, reason)
+	} else {
+		v.logger.Printf("[MovieMatch] mode=%s imdb=%s hash=%s file=%q release=%q: filename contradicts TMDB titles/year", mode, v.imdb, hash, name, release)
+	}
+	return mode != "enforce"
 }
