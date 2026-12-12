@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Title is a library entry the player can stream. Fields are a contract: only ever added.
@@ -45,12 +46,17 @@ func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
 		since = n
 	}
 	var all []Title
+	var built time.Time
 	if h.d.Library != nil {
-		all = h.d.Library.Titles()
+		all, built = titlesAt(h.d.Library, false)
 	}
 	if all == nil {
 		writeError(w, http.StatusServiceUnavailable, "library unavailable")
 		return
+	}
+	all, cursor := h.changes.observe(all, built)
+	if since > 0 {
+		cursor = "" // a partial list: its cursor would cover removals the client never saw
 	}
 	full, err := json.Marshal(all)
 	if err != nil {
@@ -60,6 +66,9 @@ func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256(full)
 	etag := hex.EncodeToString(sum[:16])
 	w.Header().Set("ETag", `"`+etag+`"`)
+	if cursor != "" {
+		w.Header().Set("X-Titles-Cursor", cursor) // also on a 304: the list may be the same after a restart
+	}
 	w.Header().Set("Cache-Control", "no-cache")
 	if etagMatch(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
@@ -82,7 +91,8 @@ func (h *handler) titles(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(struct {
 		Titles json.RawMessage `json:"titles"`
 		ETag   string          `json:"etag"`
-	}{body, etag})
+		Cursor string          `json:"cursor,omitempty"`
+	}{body, etag, cursor})
 }
 
 func etagMatch(header, etag string) bool {

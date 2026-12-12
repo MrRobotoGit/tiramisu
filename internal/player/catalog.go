@@ -68,6 +68,20 @@ func (c *catalog) Titles() []Title {
 	return nil
 }
 
+// titlesAt is the list with its build time; fresh waits for a rebuild past catalogTTL.
+func (c *catalog) titlesAt(fresh bool) ([]Title, time.Time) {
+	s := c.get()
+	if s == nil {
+		return nil, time.Time{}
+	}
+	if fresh && c.d.Now().Sub(s.built) >= catalogTTL {
+		if n := c.rebuild(s.built); n != nil {
+			s = n
+		}
+	}
+	return s.titles, s.built
+}
+
 func (c *catalog) Lookup(fusePath string) (Title, bool) {
 	s, i, ok := c.find(fusePath)
 	if !ok {

@@ -754,16 +754,33 @@ var Groups = []Group{
 				"kind is movie or episode; episodes carry show, show_imdb (when the engine knows it), season and episode, and year is the show's. " +
 				"added_ns is when the title entered the library; ready is false when the reaper found no peers for the release. " +
 				"The list is rebuilt at most every 30 s. etag names the full list, also with since: send it back as If-None-Match for a 304 when nothing changed. " +
-				"Use since for quick refreshes and the full list to notice removals. Fields are only ever added.",
+				"Use since for quick refreshes and the full list to notice removals. " +
+				"cursor (also in the X-Titles-Cursor header, on a 304 too) marks this list for /api/player/v1/titles/changes; " +
+				"a response with since carries none, as it is not the whole list. Fields are only ever added.",
 			ParamsIn: "query",
 			Params:   []Param{{"since", "integer", false, "only titles with added_ns greater than this"}},
 			Example:  "curl -H 'Authorization: Bearer tmr_…' '{{ORIGIN}}/api/player/v1/titles?since=1796400000000000000'",
 			Response: "{\"titles\": [{\"path\": \"tv/Dark (2017)/Season.01/1a2b3c4d_Dark_S01E02.mkv\", \"kind\": \"episode\", \"show\": \"Dark\", " +
 				"\"show_imdb\": \"tt5753856\", \"season\": 1, \"episode\": 2, \"year\": 2017, \"size\": 1862270976, \"added_ns\": 1796400123000000000, \"ready\": true}], " +
-				"\"etag\": \"9f2c…\"}",
+				"\"etag\": \"9f2c…\", \"cursor\": \"3fa9c1d2e4b5.42\"}",
 			OK: 200,
 			Errors: []Status{{304, "If-None-Match equals the current etag"}, {400, "since is not a non-negative integer"},
 				{401, "no valid token"}, {403, "not a player token"}, {503, "the library could not be read"}},
+		},
+		{
+			Method: "GET", Path: "/api/player/v1/titles/changes", Summary: "List the titles changed since a cursor",
+			Desc: "Player token required. What changed in the title list after cursor, oldest first: a title added or with any field changed " +
+				"(ready included) comes with its current fields, a title gone comes with removed. Apply them in order and keep the cursor returned. " +
+				"The list is rebuilt first when it is over 30 s old (a failed rebuild keeps the previous one). The log lives in memory: after a restart, or for a cursor that is too old or unknown, reset is true " +
+				"and changes is empty; fetch /api/player/v1/titles again and keep its cursor.",
+			ParamsIn: "query",
+			Params:   []Param{{"cursor", "string", true, "the cursor of /api/player/v1/titles or of the previous call"}},
+			Example:  "curl -H 'Authorization: Bearer tmr_…' '{{ORIGIN}}/api/player/v1/titles/changes?cursor=3fa9c1d2e4b5.42'",
+			Response: "{\"cursor\": \"3fa9c1d2e4b5.44\", \"reset\": false, \"changes\": [{\"path\": \"movies/Dune_2021_1080p_1a2b3c4d.mkv\", \"removed\": true}, " +
+				"{\"path\": \"movies/Dune_2021_2160p_5e6f7a8b.mkv\", \"title\": {\"path\": \"movies/Dune_2021_2160p_5e6f7a8b.mkv\", \"kind\": \"movie\", " +
+				"\"imdb\": \"tt1160419\", \"year\": 2021, \"size\": 61203456789, \"added_ns\": 1796400123000000000, \"ready\": true}}]}",
+			OK:     200,
+			Errors: []Status{{400, "cursor missing"}, {401, "no valid token"}, {403, "not a player token"}, {503, "the library could not be read"}},
 		},
 		{
 			Method: "POST", Path: "/api/player/v1/events", Summary: "Report playback events",

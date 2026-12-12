@@ -48,10 +48,11 @@ type handler struct {
 	pairs    *pairings
 	startLim *limiter
 	files    *handles
+	changes  *changeLog
 }
 
 func newHandler(d Deps, now func() time.Time) *handler {
-	return &handler{d: d, now: now, pairs: newPairings(now), startLim: newLimiter(now, 5, time.Minute), files: newHandles(now)}
+	return &handler{d: d, now: now, pairs: newPairings(now), startLim: newLimiter(now, 5, time.Minute), files: newHandles(now), changes: newChangeLog()}
 }
 
 // Register mounts the player API on mux and returns its readers, for the dashboard.
@@ -76,6 +77,7 @@ func (h *handler) routes(mux *http.ServeMux) {
 	}
 	mux.Handle("GET /api/player/v1/file", h.d.RequirePlayer(http.HandlerFunc(h.file)))
 	mux.Handle("GET /api/player/v1/titles", h.d.RequirePlayer(http.HandlerFunc(h.titles)))
+	mux.Handle("GET /api/player/v1/titles/changes", h.d.RequirePlayer(http.HandlerFunc(h.titleChanges)))
 	mux.Handle("POST /api/player/v1/events", h.d.RequirePlayer(http.HandlerFunc(h.events)))
 	mux.Handle("GET /api/player/v1/watch", h.d.RequirePlayer(http.HandlerFunc(h.watchList)))
 	mux.Handle("PUT /api/player/v1/watch", h.d.RequirePlayer(http.HandlerFunc(h.watchPut)))
