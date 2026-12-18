@@ -246,3 +246,65 @@ func abs(n int64) int64 {
 	}
 	return n
 }
+
+// warmLanding pre-fetches the chunk at off while the pump is still on its way there.
+func (h *MkvHandle) warmLanding(off int64, what string) {
+	warmChunk := raCache.ChunkSize(h.path)
+	warmStart := (off / warmChunk) * warmChunk
+	// Unified with predictive-prefetch key format to avoid double-fetching the same chunk.
+	warmKey := fmt.Sprintf("%s:%d", h.path, warmStart)
+	if _, loaded := inFlightPrefetches.LoadOrStore(warmKey, true); !loaded {
+		// Slot check before spawning: under a saturated semaphore (a Plex scan burst) a
+		// goroutine would only sit blocked, and this Read must not wait.
+		select {
+		case masterDataSemaphore <- struct{}{}:
+			goOff, goKey, goHash, goFileID, goSize := warmStart, warmKey, h.hash, h.fileID, h.size
+			safeGo(func() {
+				defer inFlightPrefetches.Delete(goKey)
+				defer func() { <-masterDataSemaphore }()
+				fetchEnd := goOff + warmChunk - 1
+				if fetchEnd >= goSize {
+					fetchEnd = goSize - 1
+				}
+				if fetchEnd <= goOff {
+					return
+				}
+				bufPtr := readBufferPool.Get().(*[]byte)
+				defer readBufferPool.Put(bufPtr)
+				limit := int64(len(*bufPtr))
+				if fetchEnd-goOff+1 < limit {
+					limit = fetchEnd - goOff + 1
+				}
+				n, err := nativeBridge.PrefetchBlock(goHash, goFileID, goOff, (*bufPtr)[:limit])
+				if err == nil && n > 0 {
+					raCache.Put(h.path, goOff, goOff+int64(n)-1, (*bufPtr)[:n])
+					logger.Printf("[WarmLanding] Pre-fetched chunk at %dMB for %s", goOff/(1024*1024), what)
+				}
+			})
+		default:
+			inFlightPrefetches.Delete(warmKey)
+		}
+	}
+}
+
+// checkResumeAnchor moves a pump seeded from a saved position to the player's first real read. A
+// secondary handle must have streamed like a player, and then drives the pump.
+func (h *MkvHandle) checkResumeAnchor(off int64, headerRead bool) {
+	primary := h.isPrimaryHandle.Load()
+	if !primary && (!h.streamedOnce.Load() || primaryStreamingFor(h.path, h)) {
+		return
+	}
+	val, ok := activePumps.Load(h.path)
+	if !ok {
+		return
+	}
+	ps := val.(*NativePumpState)
+	probe := headerRead || off < streampolicy.HeaderProbeZone || streampolicy.ShouldServeTailFromSSD(off, h.size, warmup.TailWarmupSize)
+	if !ps.anchor.Check(off, raCache.ChunkSize(h.path), probe) {
+		return
+	}
+	becomePrimary(h)
+	if !ps.interruptPending.Swap(true) {
+		ps.reader.Interrupt()
+	}
+}

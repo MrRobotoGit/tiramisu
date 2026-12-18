@@ -23,6 +23,7 @@ type NativePumpState struct {
 	refCount         int32
 	playerOff        int64       // last known player position, saved on handle release
 	interruptPending atomic.Bool // prevents cascade: only the first handle per seek fires Interrupt()
+	anchor           streampolicy.ResumeAnchor
 }
 
 // invalidatePumps aborts the pump reads that may hold bytes of a piece that failed its hash.
@@ -208,8 +209,8 @@ func (h *MkvHandle) startNativePump(finalHash string, fileIdx int) {
 		// MaxCachedOffset/0 - without this, resuming at e.g. 19GB left the pump buffering from
 		// scratch while the player was served entirely by FetchBlock until something else caught
 		// up. >2MB matches the existing real-playback-vs-scanner threshold (PlaybackState.IsInferredPlayback).
+		seeded := false
 		if atomic.LoadInt64(&h.lastOff) < 0 {
-			seeded := false
 			if val, ok := playbackRegistry.Load(h.path); ok {
 				if pbs, ok := val.(*PlaybackState); ok {
 					pbs.mu.RLock()
@@ -224,7 +225,7 @@ func (h *MkvHandle) startNativePump(finalHash string, fileIdx int) {
 			// of starting from 0 while the player is served entirely by FetchBlock.
 			if !seeded && stateDB != nil {
 				if rec, err := stateDB.LoadPlaybackStateByPath(h.path); err == nil && rec != nil && rec.LastSeekOff > 0 {
-					if h.seedResumeAnchor(nil, rec.LastSeekOff) {
+					if seeded = h.seedResumeAnchor(nil, rec.LastSeekOff); seeded {
 						logger.Printf("[ResumeAnchor] Seeded pump start from DB: %.1fMB", float64(rec.LastSeekOff)/(1<<20))
 					}
 				}
@@ -285,6 +286,9 @@ func (h *MkvHandle) startNativePump(finalHash string, fileIdx int) {
 			atomic.StoreInt64(&h.lastOff, resumeOffset)
 		}
 
+		if seeded {
+			sharedState.anchor.Seed(resumeOffset)
+		}
 		pumpStart := resumeOffset
 		capturedState := sharedState
 		safeGo(func() {
@@ -435,6 +439,11 @@ func (h *MkvHandle) nativePump(ctx context.Context, pumpReader *bridge.NativeRea
 		if time.Since(lastAct) > timeoutLimit {
 			logger.Printf("[V262] Idle timeout (%v) for %s - yielding slot", timeoutLimit, filepath.Base(h.path))
 			return
+		}
+
+		if to := sharedState.anchor.TakeMove(); to > 0 {
+			logger.Printf("[ResumeAnchor] Pump re-anchor: %dMB → %dMB (first read of the player)", offset>>20, to>>20)
+			offset, pumpedBytes, watchSamples = (to/chunkSize)*chunkSize, 0, watchSamples[:0]
 		}
 
 		// Sync to primary handles only; secondary metadata probes cause false 10GB+ jumps.

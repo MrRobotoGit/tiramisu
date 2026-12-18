@@ -193,45 +193,7 @@ func (h *MkvHandle) readInner(fuseCtx context.Context, dest []byte, off int64) (
 			// WarmLanding on new handle: pre-fetch chunk at resume position while pump catches
 			// up. Fires only for new handles (prevOff==-1) since V286b covers existing handles.
 			if prevOff == -1 && h.hash != "" {
-				warmChunk := raCache.ChunkSize(h.path)
-				warmStart := (off / warmChunk) * warmChunk
-				// Unified with predictive-prefetch key format to avoid double-fetching the same chunk.
-				warmKey := fmt.Sprintf("%s:%d", h.path, warmStart)
-				if _, loaded := inFlightPrefetches.LoadOrStore(warmKey, true); !loaded {
-					// Non-blocking slot check before spawning: under a saturated semaphore (e.g.
-					// a Plex scan burst touching hundreds of files), spawning first and waiting
-					// inside the goroutine meant a goroutine was created only to sit blocked for
-					// up to 300ms doing nothing. A `default` check costs microseconds and avoids
-					// the spawn entirely when there's no room, without blocking this Read() call.
-					select {
-					case masterDataSemaphore <- struct{}{}:
-						goOff, goKey, goHash, goFileID, goSize := warmStart, warmKey, h.hash, h.fileID, h.size
-						safeGo(func() {
-							defer inFlightPrefetches.Delete(goKey)
-							defer func() { <-masterDataSemaphore }()
-							fetchEnd := goOff + warmChunk - 1
-							if fetchEnd >= goSize {
-								fetchEnd = goSize - 1
-							}
-							if fetchEnd <= goOff {
-								return
-							}
-							bufPtr := readBufferPool.Get().(*[]byte)
-							defer readBufferPool.Put(bufPtr)
-							limit := int64(len(*bufPtr))
-							if fetchEnd-goOff+1 < limit {
-								limit = fetchEnd - goOff + 1
-							}
-							n, err := nativeBridge.PrefetchBlock(goHash, goFileID, goOff, (*bufPtr)[:limit])
-							if err == nil && n > 0 {
-								raCache.Put(h.path, goOff, goOff+int64(n)-1, (*bufPtr)[:n])
-								logger.Printf("[WarmLanding] Pre-fetched chunk at %dMB for new handle", goOff/(1024*1024))
-							}
-						})
-					default:
-						inFlightPrefetches.Delete(warmKey)
-					}
-				}
+				h.warmLanding(off, "new handle")
 			}
 		}
 	}
@@ -277,45 +239,12 @@ func (h *MkvHandle) readInner(fuseCtx context.Context, dest []byte, off int64) (
 			// pump sleeps its 200ms retry. Starts anacrolix piece download ~200ms earlier,
 			// reducing FetchBlock blocking time in Read() and preventing smbd D-state.
 			if h.hash != "" {
-				warmChunk := raCache.ChunkSize(h.path)
-				warmStart := (off / warmChunk) * warmChunk
-				// Unified with predictive-prefetch key format to avoid double-fetching the same chunk.
-				warmKey := fmt.Sprintf("%s:%d", h.path, warmStart)
-				if _, loaded := inFlightPrefetches.LoadOrStore(warmKey, true); !loaded {
-					// See the matching comment on the other WarmLanding site above: non-blocking
-					// slot check before spawning avoids creating a goroutine that just blocks.
-					select {
-					case masterDataSemaphore <- struct{}{}:
-						goOff, goKey, goHash, goFileID, goSize := warmStart, warmKey, h.hash, h.fileID, h.size
-						safeGo(func() {
-							defer inFlightPrefetches.Delete(goKey)
-							defer func() { <-masterDataSemaphore }()
-							fetchEnd := goOff + warmChunk - 1
-							if fetchEnd >= goSize {
-								fetchEnd = goSize - 1
-							}
-							if fetchEnd <= goOff {
-								return
-							}
-							bufPtr := readBufferPool.Get().(*[]byte)
-							defer readBufferPool.Put(bufPtr)
-							limit := int64(len(*bufPtr))
-							if fetchEnd-goOff+1 < limit {
-								limit = fetchEnd - goOff + 1
-							}
-							n, err := nativeBridge.PrefetchBlock(goHash, goFileID, goOff, (*bufPtr)[:limit])
-							if err == nil && n > 0 {
-								raCache.Put(h.path, goOff, goOff+int64(n)-1, (*bufPtr)[:n])
-								logger.Printf("[WarmLanding] Pre-fetched chunk at %dMB for seek target", goOff/(1024*1024))
-							}
-						})
-					default:
-						inFlightPrefetches.Delete(warmKey)
-					}
-				}
+				h.warmLanding(off, "seek target")
 			}
 		}
 	}
+
+	h.checkResumeAnchor(off, headerRead)
 
 	// Serve warmup zone from SSD (up to 80MB with boundary chunk); stateWarmup gate skips SSD on resume/seek.
 	if h.usesWarmup && warmup.DiskWarmup != nil && h.hash != "" && h.state.Load() == stateWarmup {
