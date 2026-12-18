@@ -364,12 +364,12 @@ func (p appPlayback) Start(stub string) error {
 	return nil
 }
 
-func (p appPlayback) Stop(stub string) error {
+func (p appPlayback) Stop(stub string) (noticed bool, err error) {
 	path, ps, err := p.state(stub)
-	if err == nil {
+	if noticed = stallNotices.Noticed(path); err == nil {
 		applyPlexStop(path, ps, "app.stop")
 	}
-	return err
+	return noticed, err
 }
 
 // playCtl applies the engine effects of a playback start or stop. The closures read eng and
@@ -386,7 +386,7 @@ var playCtl = playctl.New(playctl.Deps{
 	},
 	Aggressive:  func(hash string, on bool, limit int) { nativeBridge.SetAggressive(hash, on, limit) },
 	Limit:       GetEffectiveConcurrencyLimit,
-	StopPumps:   terminateOrphanPump,
+	StopPumps:   func(path string) bool { stallNotices.End(path); return terminateOrphanPump(path) },
 	ResetShield: func(hash string) { eng.ResetShield(hash) },
 	EnsureTail: func(path string) {
 		if v, ok := tailFillTargets.Load(path); ok && warmup.DiskWarmup != nil {

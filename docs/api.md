@@ -332,6 +332,11 @@ curl -H "Authorization: Bearer $PLAYER_TOKEN" \
 #  "tail_ready":true,"added_ns":1764500000000000000,"last_used":1764900000}
 ```
 
+A `stop` sent to `/api/player/v1/events` answers with the header
+`X-Stall-Notice: 1` when the stall notice took the place of part of the film
+during that playback: an app that caches what it reads must drop those bytes,
+or the next play shows the notice again.
+
 With Plex or Jellyfin configured, the app can play straight from the media
 server. It asks Tiramisu for a credential of its own; the admin token in the
 configuration never leaves the engine:

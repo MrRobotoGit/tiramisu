@@ -113,6 +113,7 @@ type Manager struct {
 	mu       sync.Mutex
 	sessions map[string]*session
 	byKey    map[any]string
+	noticed  map[string]bool // paths that showed the notice since their last stop, session ended or not
 	notices  atomic.Int64
 	ready    atomic.Bool
 	playing  atomic.Int32 // sessions serving the notice: Serve's fast path when none
@@ -128,7 +129,7 @@ func New(d Deps) *Manager {
 	if d.TailZone == nil {
 		d.TailZone = streampolicy.TailProbeZoneSize
 	}
-	return &Manager{d: d, sessions: map[string]*session{}, byKey: map[any]string{}}
+	return &Manager{d: d, sessions: map[string]*session{}, byKey: map[any]string{}, noticed: map[string]bool{}}
 }
 
 // SetReady records whether the clip bank loaded; without it nothing is decided.
@@ -190,6 +191,35 @@ func (m *Manager) Release(key any) {
 		}
 		delete(m.sessions, path)
 	}
+}
+
+// End is the playback of path stopping. The session starts over for the handles still open: a
+// stopped player's file can outlive its playback (idle in the player API, held by Samba) and
+// would hand the notice to the next one. What is known of the film stays.
+func (m *Manager) End(path string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.noticed, path)
+	s := m.sessions[path]
+	if s == nil {
+		return
+	}
+	if s.notice != nil {
+		m.playing.Add(-1)
+		m.d.Logf("[Notice] playback stopped, session ended for %s", filepath.Base(path))
+	}
+	// A new value, not a reset: a verdict still running on s must not land on the next playback.
+	m.sessions[path] = &session{hash: s.hash, fileID: s.fileID, size: s.size, window: true, handles: s.handles,
+		blocked: map[*blockedRead]bool{}, since: -1, served: s.served, film: s.film, mp4: s.mp4, head: s.head,
+		bitrate: s.bitrate, cues: s.cues}
+}
+
+// Noticed reports whether path showed the notice since its last stop: a player that cached what it
+// read must drop it. Unlike Active it outlives the session (a pause closes the idle handle).
+func (m *Manager) Noticed(path string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.noticed[path]
 }
 
 // Active reports whether path is serving the notice: the app must not restart its pump.
@@ -641,7 +671,7 @@ func (m *Manager) show(path string, s *session, sh *shown, still func(*session) 
 		m.mu.Unlock()
 		return
 	}
-	s.notice = sh
+	s.notice, m.noticed[path] = sh, true
 	m.playing.Add(1)
 	m.mu.Unlock()
 	m.notices.Add(1)

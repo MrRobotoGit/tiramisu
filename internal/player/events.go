@@ -11,7 +11,8 @@ import (
 type Playback interface {
 	// Start marks the title playing and raises its priority; repeated calls are no-ops.
 	Start(stubPath string) error
-	Stop(stubPath string) error
+	// Stop reports whether the stall notice replaced part of the film in this playback.
+	Stop(stubPath string) (noticed bool, err error)
 }
 
 // ErrNotOpen is returned by Playback when the title has no playback state yet.
@@ -58,12 +59,13 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not a library title")
 		return
 	}
+	var noticed bool
 	var err error
 	switch ev.Event {
 	case "start", "progress":
 		err = h.d.Playback.Start(stub)
 	case "stop":
-		err = h.d.Playback.Stop(stub)
+		noticed, err = h.d.Playback.Stop(stub)
 	}
 	if ev.Event == "stop" {
 		h.d.Readers.end(ev.Session)
@@ -83,6 +85,9 @@ func (h *handler) events(w http.ResponseWriter, r *http.Request) {
 		if err := h.d.Watch.PutProgress(key, *ev.Position, *ev.Duration, h.now().Unix()); err != nil {
 			log.Printf("[Player] watch state %s: %v", key, err)
 		}
+	}
+	if noticed {
+		w.Header().Set("X-Stall-Notice", "1") // the bytes the app cached are not all the film's
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

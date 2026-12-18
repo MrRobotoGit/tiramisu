@@ -787,7 +787,8 @@ var Groups = []Group{
 			Desc: "Player token required. start and progress tell the engine the title is playing and raise its download priority (repeats are harmless); " +
 				"pause changes nothing in the engine; stop ends the playback. The title must have been opened through /api/player/v1/file first. " +
 				"An event that carries both position and duration (seconds) also stores them as the title's watch state when it has an IMDb id; the watched flag is left as it was. " +
-				"Without both, stored progress is left alone.",
+				"Without both, stored progress is left alone. " +
+				"A stop answers with the header X-Stall-Notice: 1 when the stall notice took the place of part of the film: drop the bytes cached from that playback.",
 			ParamsIn: "body",
 			Params: []Param{
 				{"session", "string", true, "the session id used for /api/player/v1/file, up to 128 bytes"},
