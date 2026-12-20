@@ -171,10 +171,16 @@
         .dev-table th, .dev-table td { box-sizing: border-box; }
         .dev-table th:nth-child(1) { width: 300px; } .dev-table th:nth-child(2) { width: 150px; }
         .dev-table th:nth-child(3), .dev-table th:nth-child(4) { width: 170px; }
-        .dev-table .acc-empty td { padding-top: 18px; padding-bottom: 18px; }
-        .dev-table .acc-empty .lamp { margin-right: 10px; vertical-align: middle; }
         .dev-table td.nm .chip-tag { margin-left: 8px; }
         .dev-bonjour { align-items: center; padding: 14px 24px; border-top: 1px solid var(--hair); }
+        .dev-app { display: flex; align-items: center; gap: 24px; padding: 24px; }
+        #dev-table { border-top: 1px solid var(--hair); }
+        .dev-app img { flex: none; width: 120px; height: 72px; border-radius: 12px; box-shadow: 0 0 0 1px var(--hair); }
+        .dev-app .copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+        .dev-app .name { font-size: 13px; font-weight: 500; }
+        .dev-app .tag { font-size: 13px; color: var(--ink2); }
+        .dev-app .btn { flex: none; text-decoration: none; }
+        @media (max-width: 600px) { .dev-app { flex-wrap: wrap; gap: 16px; } .dev-app .copy { flex-basis: 100%; } }
         .dev-err { padding: 12px 24px; border-bottom: 1px solid var(--hair); }
         .dev-note { padding: 12px 24px; border-top: 1px solid var(--hair); }
         .tls-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -1071,10 +1077,14 @@
                     <div class="card" id="acc-devices-card" hidden>
                         <div class="card-head"><span class="num">07.3</span><span class="label ink">Devices</span><span class="spacer"></span><span class="scope"><span class="lamp"></span><span class="label">Live</span></span></div>
                         <div class="card-body flush">
-                            <p class="small faint acc-pad">Apple TVs running the Tiramisu app. A new one shows a code on the TV: approve it here when the code matches. A device can only play and read the library; revoke it so it can no longer play or read the library.</p>
                             <div class="acc-err dev-err" id="dev-err" hidden><span class="lamp err"></span><span></span></div>
                             <div id="dev-pending"></div>
-                            <div class="acc-table-wrap">
+                            <div class="dev-app">
+                                <img src="/ui/app-icon.png" alt="">
+                                <div class="copy"><span class="name">tiramisu play</span><span class="tag">The best app for the best device. No media server required.</span><span class="small faint" id="dev-help">Open the app: it finds this server and shows a code. Approve it here when the code matches.</span></div>
+                                <a class="btn sm" href="https://tiramisu-engine.com/tv/" target="_blank" rel="noopener noreferrer">Get the app ↗</a>
+                            </div>
+                            <div class="acc-table-wrap" id="dev-table" hidden>
                                 <table class="acc-table dev-table">
                                     <thead><tr><th>Device</th><th>Paired</th><th>Last used</th><th>From</th><th></th></tr></thead>
                                     <tbody id="dev-list"></tbody>
@@ -3300,7 +3310,7 @@
                 const player = t.scope === 'player';
                 openDialog('Revoke “' + (player ? devName(t.name) : t.name) + '”?', 'Revoke', 'danger', body => {
                     body.appendChild(el('div', 'hint', player
-                        ? 'The Apple TV can no longer play or read the library. To use it again, open the Tiramisu app on the TV and approve its new code here.'
+                        ? 'This TV can no longer play or read the library. To use it again, open the tiramisu app on it and approve its new code here.'
                         : 'Requests with ' + t.prefix + '… will get 401 Unauthorized from now on. This cannot be undone: a new token has to be created and configured in the client.'));
                 }, async () => { await api('DELETE', 'tokens/' + t.id); accClose(); loadTokens(); });
             }
@@ -3347,15 +3357,19 @@
                 e.hidden = !msg;
                 e.lastElementChild.textContent = msg;
             }
+            // The app always shows; the table only with a device in it.
+            function devLayout() {
+                const none = !devNames.length;
+                $('dev-table').hidden = none;
+                $('dev-help').textContent = (none ? 'Nothing paired yet. ' : '')
+                    + 'Open the app: it finds this server and shows a code. Approve it here when the code matches.'
+                    + (none ? '' : ' A device can only play and read the library, until you revoke it.');
+            }
             function renderDevices(list) {
                 const tb = $('dev-list');
                 devNames = list.map(t => [devName(t.name), t.created_at]);
                 tb.replaceChildren();
-                if (!list.length) {
-                    const tr = el('tr', 'acc-empty'), td = el('td'); td.colSpan = 5;
-                    td.append(lamp('off'), el('span', 'small', 'No Apple TV paired yet. Open the Tiramisu app on the TV: it finds this server and shows a code.'));
-                    tr.appendChild(td); tb.appendChild(tr);
-                }
+                devLayout();
                 list.forEach(t => {
                     const fresh = [...approved.values()].some(a => a.name === devName(t.name) && t.created_at >= a.at - 5);
                     const tr = el('tr', fresh ? 'new' : '');
