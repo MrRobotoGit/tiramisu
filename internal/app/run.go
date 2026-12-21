@@ -1031,7 +1031,7 @@ func Run(version string) {
 	// Past the cap it stops reading /dev/fuse, so this trades RAM for latency.
 	maxInflight := int(gc().FuseMaxInflightMB * 1024 * 1024)
 
-	server, err = fs.Mount(mount, rootData, &fs.Options{
+	server, err = vfs.Mount(mount, rootData, &fs.Options{
 		AttrTimeout: &attrTimeout, EntryTimeout: &entryTimeout,
 		NegativeTimeout: &negativeTimeout,
 		MountOptions: fuse.MountOptions{
