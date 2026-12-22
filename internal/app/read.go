@@ -625,8 +625,8 @@ pumpSlotResolved:
 					if total > 0 {
 						writeWarmupFromFetch(h, off, buf[:total])
 					}
-					releaseFlight()
 					readBufferPool.Put(bufPtr)
+					releaseFlight()
 				})
 			})
 			if noticed { // the fill goes on into buf and releases the flight and the buffer when done

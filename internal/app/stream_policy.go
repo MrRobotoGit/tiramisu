@@ -288,7 +288,8 @@ func (h *MkvHandle) warmLanding(off int64, what string) {
 }
 
 // checkResumeAnchor moves a pump seeded from a saved position to the player's first real read. A
-// secondary handle must have streamed like a player, and then drives the pump.
+// secondary handle must have streamed like a player, and then drives the pump. It also frees a pump
+// waiting on a block the primary has left behind: a resume that comes after the Cues is no seek.
 func (h *MkvHandle) checkResumeAnchor(off int64, headerRead bool) {
 	primary := h.isPrimaryHandle.Load()
 	if !primary && (!h.streamedOnce.Load() || primaryStreamingFor(h.path, h)) {
@@ -300,10 +301,11 @@ func (h *MkvHandle) checkResumeAnchor(off int64, headerRead bool) {
 	}
 	ps := val.(*NativePumpState)
 	probe := headerRead || off < streampolicy.HeaderProbeZone || streampolicy.ShouldServeTailFromSSD(off, h.size, warmup.TailWarmupSize)
-	if !ps.anchor.Check(off, raCache.ChunkSize(h.path), probe) {
+	if ps.anchor.Check(off, raCache.ChunkSize(h.path), probe) {
+		becomePrimary(h)
+	} else if probe || !primary || !ps.fetch.LeftBehind(off, gc().ReadAheadBudget) {
 		return
 	}
-	becomePrimary(h)
 	if !ps.interruptPending.Swap(true) {
 		ps.reader.Interrupt()
 	}
