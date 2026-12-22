@@ -389,6 +389,10 @@ func (r *NativeReader) readAtOnce(p []byte, off int64, deadline time.Time) (n in
 	if err := startStreamFn(r, off); err != nil {
 		return 0, err
 	}
+	// An interrupt during the open found no pipe to close: without this it would wait for the read.
+	if n, err := r.stopped(0); err != nil {
+		return n, err
+	}
 	n, err = r.readFull(p, deadline)
 	r.offset += int64(n)
 	if n, err := r.stopped(n); err != nil {
