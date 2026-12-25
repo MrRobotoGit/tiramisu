@@ -12,8 +12,9 @@ import (
 )
 
 // The bank holds the notice pre-encoded once per video kind and silent audio frames per audio
-// configuration (assets/bank.bin, made by `go test -tags notice_bank -run TestGenBank`). Decoders
-// accept an in-band SPS at another resolution or level, so one clip per kind serves every film.
+// configuration (assets/bank.bin, made by `go test -tags notice_bank -run TestGenBank`). Most
+// decoders accept an in-band SPS at another resolution or level, so a clip per size class serves
+// any film; Apple's needs the film's coded size (bankExact).
 
 //go:embed assets/bank.bin
 var bankBin []byte
@@ -94,13 +95,14 @@ func bankKinds() []VideoKind {
 	return append(ks, bankExact...)
 }
 
-// bankExact are clips coded at a film's exact size: a player that ignores the SPS cropping
-// (Plex for iOS) shows a size-class clip off centre. The sizes are the library's (coded sizes of
-// the SSD heads on the Pi, `-tags notice_scan`, 2026-11-27) that no size class already has.
+// bankExact are clips coded at a film's exact size: with a size-class clip a player that ignores
+// the SPS cropping (Plex for iOS) shows it off centre, and Apple's decoder freezes at the splice.
+// The sizes are the library's (coded sizes of the SSD heads on the Pi, `-tags notice_scan`,
+// 2026-11-27) that no size class already has, plus those met since.
 var bankExact = exactKinds(map[VideoKind][]string{
 	{Codec: "h264", Depth: 8}: {"1792x1088", "1920x1040", "1920x800", "1920x816", "1920x880", "1920x960"},
 	{Codec: "hevc", Depth: 8}: {"3840x1600", "3840x1920"},
-	{Codec: "hevc", Depth: 10}: {"1920x1040", "1920x800", "1920x808", "1920x816", "1920x960", "3584x2144",
+	{Codec: "hevc", Depth: 10}: {"1920x1040", "1920x800", "1920x808", "1920x816", "1920x840", "1920x960", "3584x2144",
 		"3840x1608", "3840x1920", "3840x2080"},
 	{Codec: "hevc", Depth: 10, Transfer: TransferPQ}: {"3832x1600", "3832x1736", "3832x1912", "3832x1920", "3840x1600",
 		"3840x1608", "3840x1752", "3840x1808", "3840x1920", "3840x2080"},
