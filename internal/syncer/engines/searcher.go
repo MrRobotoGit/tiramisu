@@ -283,7 +283,9 @@ func (s *ShowSearcher) ShowMatcher(showName string, knownTitles []string, releas
 				files = append(files, FileStat{Path: p})
 			}
 		}
-		if len(files) == 0 || s.engine.contentsBelongToShow(files, knownTitles, showName, releaseTitle) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if len(files) == 0 || s.engine.contentsBelongToShow(ctx, files, knownTitles, showName, releaseTitle) {
 			return nil
 		}
 		return fmt.Errorf("the torrent's files do not belong to %s", showName)

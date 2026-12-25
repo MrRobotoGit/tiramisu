@@ -136,6 +136,7 @@ func (e *TVGoEngine) focusRun(ctx context.Context, req FocusRequest) {
 func (e *TVGoEngine) runFocus(ctx context.Context, req FocusRequest) {
 	t0 := time.Now()
 	e.processedThisRun = make(map[string]bool)
+	e.otherShows = nil
 	e.stats = TVSyncStats{}
 	e.deadEpisodeKeys = make(map[string]bool)
 	e.deadPackHashes = make(map[string]bool)

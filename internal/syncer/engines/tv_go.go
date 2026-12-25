@@ -92,6 +92,10 @@ type TVGoEngine struct {
 	// ~25s of rate-limited calls. A show met for the first time is always fetched.
 	knownTitles map[int][]string
 
+	// otherShows caches, for a name extending a known title, the TMDB titles found under
+	// it. Cleared at each run: TMDB gains shows.
+	otherShows map[string][]showNames
+
 	// tmdbLangs are the languages a show's localized name is fetched in.
 	tmdbLangs []string
 }
@@ -321,6 +325,7 @@ func (e *TVGoEngine) Run(ctx context.Context) error {
 	// B1.1: reset per-run state so repeated scheduler invocations start clean.
 	// processedThisRun and stats are long-lived struct fields, not local vars.
 	e.processedThisRun = make(map[string]bool)
+	e.otherShows = nil
 	e.stats = TVSyncStats{}
 	e.deadEpisodeKeys = make(map[string]bool)
 	e.deadPackHashes = make(map[string]bool)
@@ -954,8 +959,14 @@ func (e *TVGoEngine) getStreams(ctx context.Context, imdbID string, tmdbID int, 
 	for season, count := range tmdbSeasonEps {
 		airedSeasonEps[season] = count
 	}
-	if next := details.NextEpisodeToAir; next != nil && next.EpisodeNumber > 0 {
-		airedSeasonEps[next.SeasonNumber] = next.EpisodeNumber - 1
+	next := details.NextEpisodeToAir
+	for _, sd := range details.Seasons {
+		if sd.SeasonNumber > 0 && (sd.AirDate > airedLimit() || (next != nil && next.SeasonNumber > 0 && sd.SeasonNumber > next.SeasonNumber)) {
+			airedSeasonEps[sd.SeasonNumber] = 0
+		}
+	}
+	if next != nil && next.EpisodeNumber > 0 && next.SeasonNumber >= startSeason && next.SeasonNumber <= endSeason {
+		airedSeasonEps[next.SeasonNumber] = e.airedEpisodes(ctx, tmdbID, next)
 	}
 
 	// Prowlarr primary
@@ -1001,7 +1012,11 @@ func (e *TVGoEngine) getStreams(ctx context.Context, imdbID string, tmdbID int, 
 	// when every hash was resolved up front. Links that failed are dropped, as they were
 	// then, so processShow does not fetch them again.
 	covered := make(map[int]bool)
-	classified := e.classifyAndFilter(allStreams, startSeason, endSeason, airedSeasonEps)
+	others := &otherShowFilter{e: e, showName: showName, names: map[string]bool{}}
+	filter := func() []TVStream {
+		return others.drop(ctx, tmdbID, details, e.classifyAndFilter(allStreams, startSeason, endSeason, airedSeasonEps))
+	}
+	classified := filter()
 	for _, c := range classified {
 		if c.Hash != "" {
 			covered[c.Season] = true
@@ -1054,6 +1069,10 @@ func (e *TVGoEngine) getStreams(ctx context.Context, imdbID string, tmdbID int, 
 	// even if classifyStream would discard it.
 	rawSeen := make(map[int]bool)
 	for _, st := range allStreams {
+		// Another show's release says nothing about this one's seasons.
+		if others.names[releaseShowName(st.Title)] {
+			continue
+		}
 		if span := e.extractSeasonSpan(st.Title); span != nil {
 			for season := span[0]; season <= span[1]; season++ {
 				rawSeen[season] = true
@@ -1119,11 +1138,11 @@ func (e *TVGoEngine) getStreams(ctx context.Context, imdbID string, tmdbID int, 
 		e.logger.Printf("    Torrentio fallback for S%v: %d streams total from %d eps in %v", missing, len(allStreams), epsFetched, time.Since(tt).Round(time.Millisecond))
 	}
 
-	return e.classifyAndFilter(allStreams, startSeason, endSeason, airedSeasonEps), seasonComplete
+	return filter(), seasonComplete
 }
 
 // classifyAndFilter runs classifyStream on each raw stream and keeps only those matching the
-// target season range and TMDB's canonical episode count. Used both to decide whether Prowlarr's
+// target season range and the episodes aired so far. Used both to decide whether Prowlarr's
 // results are usable at all (fallback trigger) and to build the final result, so both checks stay
 // in sync.
 // tvCoverResolveTries bounds the links resolved to learn whether Prowlarr covers a
@@ -1131,7 +1150,7 @@ func (e *TVGoEngine) getStreams(ctx context.Context, imdbID string, tmdbID int, 
 // season, and the Torrentio fallback is the cheaper way to fill it.
 const tvCoverResolveTries = 3
 
-func (e *TVGoEngine) classifyAndFilter(streams []prowlarr.Stream, startSeason, endSeason int, tmdbSeasonEps map[int]int) []TVStream {
+func (e *TVGoEngine) classifyAndFilter(streams []prowlarr.Stream, startSeason, endSeason int, airedSeasonEps map[int]int) []TVStream {
 	var classified []TVStream
 	for _, s := range streams {
 		c := e.classifyStream(s)
@@ -1141,9 +1160,9 @@ func (e *TVGoEngine) classifyAndFilter(streams []prowlarr.Stream, startSeason, e
 		if c.Season < startSeason || c.Season > endSeason {
 			continue
 		}
-		// Reject single-episode streams beyond TMDB's canonical episode count
-		if !c.IsFullpack && c.EpisodeNum > 0 {
-			if maxEp, ok := tmdbSeasonEps[c.Season]; ok && c.EpisodeNum > maxEp {
+		// Reject an episode past the aired ones, and any release of a season with none.
+		if maxEp, ok := airedSeasonEps[c.Season]; ok {
+			if maxEp == 0 || (!c.IsFullpack && c.EpisodeNum > maxEp) {
 				continue
 			}
 		}
@@ -1406,7 +1425,7 @@ func (e *TVGoEngine) processFullpack(ctx context.Context, showName, showIMDB str
 		return 0
 	}
 
-	if !e.contentsBelongToShow(videoFiles, knownTitles, showName, stream.Title) {
+	if !e.contentsBelongToShow(ctx, videoFiles, knownTitles, showName, stream.Title) {
 		_, _ = e.dropTorrent(ctx, hash)
 		return 0
 	}
@@ -1526,7 +1545,7 @@ func (e *TVGoEngine) processSingle(ctx context.Context, showName, showIMDB strin
 		return 0, true
 	}
 
-	if !e.contentsBelongToShow([]FileStat{*bestFile}, knownTitles, showName, title) {
+	if !e.contentsBelongToShow(ctx, []FileStat{*bestFile}, knownTitles, showName, title) {
 		_, _ = e.dropTorrent(ctx, hash)
 		return 0, true
 	}
@@ -1945,13 +1964,13 @@ func (e *TVGoEngine) showKnownTitles(ctx context.Context, tmdbID int, details *t
 // contentsBelongToShow checks a torrent's real file names against the show we asked
 // for. A mismatch is always logged as [ShowMatch]; tvShowMatchEnforce decides
 // whether it is also discarded.
-func (e *TVGoEngine) contentsBelongToShow(files []FileStat, knownTitles []string, showName, releaseTitle string) bool {
+func (e *TVGoEngine) contentsBelongToShow(ctx context.Context, files []FileStat, knownTitles []string, showName, releaseTitle string) bool {
 	names := make([]string, 0, len(files))
 	for _, f := range files {
 		names = append(names, f.Path)
 	}
 	matched, decidable := filesMatchShow(names, knownTitles)
-	if matched || !decidable {
+	if !decidable || (matched && !e.filesNameAnotherShow(ctx, names, knownTitles)) {
 		return true
 	}
 	e.logger.Printf("    [ShowMatch] %s: contents do not match (%q) — %s",
