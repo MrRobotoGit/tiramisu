@@ -34,6 +34,9 @@ var (
 	reNonWord     = regexp.MustCompile(`[^a-z0-9]`)
 	reEpSxxExx    = regexp.MustCompile(`[Ss](\d+)[ ._-]?[Ee](\d+)`) // also s04.e01
 	reEpNxN       = regexp.MustCompile(`(\d+)x(\d+)`)
+	// Anime packs number episodes without SxxEyy: "Episode 05 - Tryouts", "Show - 01".
+	reEpWord      = regexp.MustCompile(`(?i)\b(?:episode|ep)\.?[ ._-]*(\d{1,4})\b`)
+	reEpDash      = regexp.MustCompile(`(?:^|[\s._\-\[])-\s*(\d{1,3})(?:\s|\[|\(|\.|$)`)
 )
 
 // MovieName is everything the movie filename is built from. ReleaseTitle is the raw
@@ -140,14 +143,23 @@ func EpisodeKey(show string, season, episode int) string {
 	return fmt.Sprintf("%s_s%02de%02d", reNonWord.ReplaceAllString(strings.ToLower(show), ""), season, episode)
 }
 
-// ParseSeasonEpisode reads S01E05 (also s01.e05) or 1x05 out of a filename, returning 0,0 when the
-// name carries neither.
+// ParseSeasonEpisode reads S01E05 (also s01.e05) or 1x05 out of a filename, then
+// anime-style names without a season ("Episode 05", "Show - 01"), returning 0,0
+// when the name carries no episode. A 0 season means the caller's season applies.
 func ParseSeasonEpisode(filename string) (int, int) {
 	for _, re := range []*regexp.Regexp{reEpSxxExx, reEpNxN} {
 		if m := re.FindStringSubmatch(filename); len(m) >= 3 {
 			season, _ := strconv.Atoi(m[1])
 			episode, _ := strconv.Atoi(m[2])
 			return season, episode
+		}
+	}
+	for _, re := range []*regexp.Regexp{reEpWord, reEpDash} {
+		if m := re.FindStringSubmatch(filename); len(m) >= 2 {
+			episode, _ := strconv.Atoi(m[1])
+			if episode > 0 {
+				return 0, episode
+			}
 		}
 	}
 	return 0, 0
