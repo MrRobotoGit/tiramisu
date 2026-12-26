@@ -17,6 +17,10 @@ var reShowMarker = regexp.MustCompile(`(?i)[\s._\-\[]s\d{1,2}\s*e?\d{0,3}\b|\bs\
 
 var reShowYear = regexp.MustCompile(`\b(19|20)\d{2}\b`)
 
+// reEpisodeTitle matches filenames that start with an episode number instead of
+// the show name, e.g. "Episode 05 - Tryouts.mkv" in an anime pack.
+var reEpisodeTitle = regexp.MustCompile(`(?i)^(?:episode|ep)\.?\s*\d+\b`)
+
 // normalizeShowTitle folds a title down to what two spellings of the same show
 // have in common: accents, punctuation and separators all disappear. Apostrophes
 // are dropped rather than turned into separators, since TMDB writes "It's All Good"
@@ -51,9 +55,41 @@ func isApostrophe(r rune) bool {
 
 // showPrefixFromFilename returns the show name a file claims to belong to, or ""
 // when the name carries no usable prefix (a bare "E01.mkv" inside a pack).
+// stripLeadingTags drops anime-style release-group tags at the start of a file
+// name, e.g. "[Feibanyama] Black Clover S02E11 …" or "(Group) Show - 11 …".
+// The tag names the release group, not the show, and leaving it in made the
+// prefix "feibanyama black clover", which matched no title and rejected a
+// perfectly good release as not belonging to the show.
+func stripLeadingTags(filename string) string {
+	for {
+		filename = strings.TrimLeft(filename, " ")
+		if filename == "" || (filename[0] != '[' && filename[0] != '(' && filename[0] != '{') {
+			return filename
+		}
+		closer := byte('}')
+		switch filename[0] {
+		case '[':
+			closer = ']'
+		case '(':
+			closer = ')'
+		}
+		i := strings.IndexByte(filename, closer)
+		if i < 0 {
+			return filename
+		}
+		filename = filename[i+1:]
+	}
+}
+
 func showPrefixFromFilename(filename string) string {
 	if i := strings.LastIndexByte(filename, '/'); i >= 0 {
 		filename = filename[i+1:]
+	}
+	filename = strings.TrimLeft(stripLeadingTags(filename), " ")
+	// "Episode 05 - Tryouts.mkv": the name carries the episode's title, not the
+	// show's, so there is no prefix to check against the known titles.
+	if reEpisodeTitle.MatchString(filename) {
+		return ""
 	}
 	if m := reShowMarker.FindStringIndex(filename); m != nil {
 		filename = filename[:m[0]]
