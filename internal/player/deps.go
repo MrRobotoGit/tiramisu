@@ -2,13 +2,16 @@ package player
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"time"
 
 	"tiramisu/internal/catalog/mediaserver"
+	"tiramisu/internal/config"
 	"tiramisu/internal/library"
 	"tiramisu/internal/libraryview"
 	"tiramisu/internal/metadb"
+	"tiramisu/internal/wanted"
 )
 
 // Authority is what the player API takes from the sign-in service (*auth.Service).
@@ -34,6 +37,9 @@ type Wiring struct {
 	MediaServer   func() (typ, url, token string) // the configured Plex or Jellyfin; nil leaves the source off
 	Logf          func(format string, args ...any)
 	Title         func(path string) (*libraryview.Detail, bool, error) // (*libraryview.View).Title
+	Manager       *library.Manager                                     // with Config, takes the titles the app asks for
+	Config        func() *config.Config
+	Logger        *log.Logger
 }
 
 // NewDeps builds Deps from the running server's objects.
@@ -41,6 +47,9 @@ func NewDeps(w Wiring) Deps {
 	cd := CatalogDeps{List: w.List, Now: time.Now, Logf: w.Logf}
 	d := Deps{Auth: w.Auth, Session: w.Auth.SignedIn, RequirePlayer: w.Auth.RequirePlayer, ClientIP: w.ClientIP,
 		TMDBKey: w.TMDBKey, MDBListKey: w.MDBListKey, CAFingerprint: w.CAFingerprint, Mount: w.Mount, Playback: w.Playback, Title: w.Title}
+	if w.Manager != nil && w.Config != nil {
+		d.Requests = wanted.New(wanted.Deps{Library: w.Manager, Config: w.Config, Logger: w.Logger})
+	}
 	d.Readers = newReaders(time.Now, nil)
 	if w.DB != nil {
 		cd.Episodes, cd.Failures = w.DB.AllEpisodes, w.DB.MetadataFailures

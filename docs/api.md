@@ -333,6 +333,23 @@ curl -H "Authorization: Bearer $PLAYER_TOKEN" \
 #  "tail_ready":true,"added_ns":1764500000000000000,"last_used":1764900000}
 ```
 
+The app can ask for a title the library lacks: a film, or every aired season of
+a show (episodes already there are skipped). The engine picks the releases with
+your quality profile and files them by itself:
+
+```bash
+curl -X POST -H "Authorization: Bearer $PLAYER_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"type":"movie","tmdb_id":438631,"imdb_id":"tt1160419","title":"Dune","year":2021}' \
+  http://127.0.0.1:9080/api/player/v1/watchlist
+# 202 {"status":"accepted"}
+```
+
+The answer comes before the search starts and only says that the request was
+taken; the title shows up in `/api/player/v1/titles` once filed. One of `tmdb_id`
+and `imdb_id` is enough. With `movie_require_home_release` on, a film without a
+past digital or physical release date is not looked for. Requests in progress do
+not survive a restart; `503` means no TMDB key is configured.
+
 A `stop` sent to `/api/player/v1/events` answers with the header
 `X-Stall-Notice: 1` when the stall notice took the place of part of the film
 during that playback: an app that caches what it reads must drop those bytes,

@@ -40,6 +40,8 @@ type Deps struct {
 	Readers *Readers
 	// Title is the Library drawer of a film, by FUSE path; nil answers 404.
 	Title func(path string) (*libraryview.Detail, bool, error)
+	// Requests takes the titles the app asks for; nil answers 503.
+	Requests Requests
 }
 
 type handler struct {
@@ -62,6 +64,9 @@ func Register(mux *http.ServeMux, d Deps) *Readers {
 	go h.files.reap()
 	live.mu.Lock()
 	live.all = append(live.all, h.files)
+	if d.Requests != nil {
+		live.requests = append(live.requests, d.Requests)
+	}
 	live.mu.Unlock()
 	return d.Readers
 }
@@ -84,6 +89,7 @@ func (h *handler) routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/player/v1/mediaserver", h.d.RequirePlayer(http.HandlerFunc(h.mediaServer)))
 	mux.Handle("GET /api/player/v1/keys", h.d.RequirePlayer(http.HandlerFunc(h.keys)))
 	mux.Handle("GET /api/player/v1/title", h.d.RequirePlayer(http.HandlerFunc(h.titleFacts)))
+	mux.Handle("POST /api/player/v1/watchlist", h.d.RequirePlayer(http.HandlerFunc(h.watchlistAdd)))
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
