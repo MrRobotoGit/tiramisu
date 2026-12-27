@@ -910,6 +910,36 @@ type seasonSearch struct {
 	RawSeen  bool
 }
 
+// airedBySeason is the last episode out per season; a season TMDB does not list is absent.
+func (e *TVGoEngine) airedBySeason(ctx context.Context, tmdbID int, details *tmdb.TVDetail) map[int]int {
+	// Build TMDB episode cap per season — used to reject streams beyond the canonical count
+	tmdbSeasonEps := make(map[int]int)
+	for _, sd := range details.Seasons {
+		if sd.SeasonNumber > 0 && sd.EpisodeCount > 0 {
+			tmdbSeasonEps[sd.SeasonNumber] = sd.EpisodeCount
+		}
+	}
+
+	// An episode that has not aired cannot have a release, so the cap for the season
+	// still airing is what has aired, not what TMDB lists. Without it the fallback asks
+	// Torrentio for future episodes and gets releases of a same-named older show back
+	// (production: "Dark Matter S02E10 Take the Shot" is Dark Matter 2015, not 2024).
+	airedSeasonEps := make(map[int]int, len(tmdbSeasonEps))
+	for season, count := range tmdbSeasonEps {
+		airedSeasonEps[season] = count
+	}
+	next := details.NextEpisodeToAir
+	for _, sd := range details.Seasons {
+		if sd.SeasonNumber > 0 && (sd.AirDate > airedLimit() || (next != nil && next.SeasonNumber > 0 && sd.SeasonNumber > next.SeasonNumber)) {
+			airedSeasonEps[sd.SeasonNumber] = 0
+		}
+	}
+	if next != nil && next.EpisodeNumber > 0 && next.SeasonNumber > 0 { // also outside the window: a pack may span it
+		airedSeasonEps[next.SeasonNumber] = e.airedEpisodes(ctx, tmdbID, next)
+	}
+	return airedSeasonEps
+}
+
 // getStreams returns the classified streams and, per season, what its search
 // established. Completeness is per season because the two sources cover different
 // ones: Prowlarr answers for the window, Torrentio fills only the seasons it left
@@ -946,31 +976,7 @@ func (e *TVGoEngine) getStreams(ctx context.Context, imdbID string, tmdbID int, 
 	var allStreams []prowlarr.Stream
 	seenHashes := make(map[string]bool)
 
-	// Build TMDB episode cap per season — used to reject streams beyond the canonical count
-	tmdbSeasonEps := make(map[int]int)
-	for _, sd := range details.Seasons {
-		if sd.SeasonNumber > 0 && sd.EpisodeCount > 0 {
-			tmdbSeasonEps[sd.SeasonNumber] = sd.EpisodeCount
-		}
-	}
-
-	// An episode that has not aired cannot have a release, so the cap for the season
-	// still airing is what has aired, not what TMDB lists. Without it the fallback asks
-	// Torrentio for future episodes and gets releases of a same-named older show back
-	// (production: "Dark Matter S02E10 Take the Shot" is Dark Matter 2015, not 2024).
-	airedSeasonEps := make(map[int]int, len(tmdbSeasonEps))
-	for season, count := range tmdbSeasonEps {
-		airedSeasonEps[season] = count
-	}
-	next := details.NextEpisodeToAir
-	for _, sd := range details.Seasons {
-		if sd.SeasonNumber > 0 && (sd.AirDate > airedLimit() || (next != nil && next.SeasonNumber > 0 && sd.SeasonNumber > next.SeasonNumber)) {
-			airedSeasonEps[sd.SeasonNumber] = 0
-		}
-	}
-	if next != nil && next.EpisodeNumber > 0 && next.SeasonNumber > 0 { // also outside the window: a pack may span it
-		airedSeasonEps[next.SeasonNumber] = e.airedEpisodes(ctx, tmdbID, next)
-	}
+	airedSeasonEps := e.airedBySeason(ctx, tmdbID, details)
 	e.airedEps = airedSeasonEps
 
 	// Prowlarr primary
@@ -1417,10 +1423,8 @@ func (e *TVGoEngine) processFullpack(ctx context.Context, showName, showIMDB str
 
 	var videoFiles []FileStat
 	for _, f := range info.FileStats {
-		if e.isVideoFile(f.Path) {
-			if f.Length >= e.minEpisodeSize(stream.Title) && f.Length <= tvMaxEpisodeSize && !isSample(f.Path) {
-				videoFiles = append(videoFiles, f)
-			}
+		if e.isEpisodeFile(f, stream.Title) && f.Length <= tvMaxEpisodeSize {
+			videoFiles = append(videoFiles, f)
 		}
 	}
 
@@ -1545,7 +1549,7 @@ func (e *TVGoEngine) processSingle(ctx context.Context, showName, showIMDB strin
 	var bestFile *FileStat
 	for i := range info.FileStats {
 		f := &info.FileStats[i]
-		if e.isVideoFile(f.Path) && f.Length >= e.minEpisodeSize(title) && !isSample(f.Path) {
+		if e.isEpisodeFile(*f, title) {
 			if bestFile == nil || f.Length > bestFile.Length {
 				cp := *f
 				bestFile = &cp
@@ -1901,6 +1905,11 @@ func isSample(path string) bool {
 		}
 	}
 	return false
+}
+
+// isEpisodeFile reports a video large enough for an episode that is no sample or extra.
+func (e *TVGoEngine) isEpisodeFile(f FileStat, release string) bool {
+	return e.isVideoFile(f.Path) && f.Length >= e.minEpisodeSize(release) && !isSample(f.Path)
 }
 
 func (e *TVGoEngine) isVideoFile(path string) bool {

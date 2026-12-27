@@ -19,11 +19,13 @@ import (
 	"tiramisu/internal/config"
 	"tiramisu/internal/library"
 	"tiramisu/internal/musicimport"
-	"tiramisu/internal/prowlarr"
+	"tiramisu/internal/releases"
 	"tiramisu/internal/syncer/engines"
 )
 
 type realBackend struct {
+	releases.Source
+
 	config func() *config.Config
 	brainz *musicimport.MusicBrainz // one client: MusicBrainz is rate limited
 	deezer *musicimport.Deezer      // the free-text album search: no key, 50 requests every 5 s
@@ -91,37 +93,6 @@ func (b *realBackend) MovieIMDB(ctx context.Context, id int) (string, error) {
 
 func (b *realBackend) ShowIMDB(ctx context.Context, id int) (string, error) {
 	return b.tmdb().TVExternalIDs(ctx, id)
-}
-
-func (b *realBackend) SearchMovie(ctx context.Context, cfg engines.SearchConfig, imdb, title string, year int) (engines.SearchResult, error) {
-	return engines.NewMovieSearcher(cfg).Search(ctx, imdb, title, year)
-}
-
-func (b *realBackend) SearchShow(ctx context.Context, cfg engines.SearchConfig, imdb string, tmdbID int, seasons ...int) (engines.SearchResult, error) {
-	return engines.NewShowSearcher(cfg).Search(ctx, imdb, tmdbID, seasons...)
-}
-
-func (b *realBackend) ShowTitles(ctx context.Context, cfg engines.SearchConfig, tmdbID int) (string, string, []string, error) {
-	details, known, err := engines.NewShowSearcher(cfg).KnownTitles(ctx, tmdbID)
-	if err != nil {
-		return "", "", nil, err
-	}
-	name := details.Name
-	if name == "" {
-		name = details.OriginalName
-	}
-	return name, details.FirstAirDate, known, nil
-}
-
-func (b *realBackend) ShowMatcher(cfg engines.SearchConfig, show string, known []string, release string) func([]string) error {
-	return engines.NewShowSearcher(cfg).ShowMatcher(show, known, release)
-}
-
-func (b *realBackend) FetchTorrent(ctx context.Context, cfg engines.SearchConfig, url string) (library.TorrentSource, error) {
-	if !cfg.ProwlarrCfg.Enabled {
-		return library.TorrentSource{}, fmt.Errorf("prowlarr is not configured")
-	}
-	return prowlarr.NewClient(cfg.ProwlarrCfg).FetchTorrent(ctx, url)
 }
 
 type ResolveInput struct {

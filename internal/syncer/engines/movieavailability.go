@@ -25,6 +25,12 @@ func homeReleaseReached(dates []tmdb.MovieReleaseDate, now time.Time) bool {
 	return false
 }
 
+// HomeReleaseAllowed is the syncs' gate for a film asked for outside them, whose TMDB id is
+// known; required is the MovieRequireHomeRelease setting.
+func HomeReleaseAllowed(ctx context.Context, cfg SearchConfig, required bool, tmdbID int, imdbID string) bool {
+	return !required || homeReleaseDated(ctx, tmdbID, imdbID, tmdb.NewClient(cfg.TMDBAPIKey), searchLogger(cfg))
+}
+
 // An enabled requirement needs positive evidence. Deferrals are not cached as
 // failed searches and never establish that an existing release is dead.
 func movieHomeReleaseAllowed(ctx context.Context, enabled bool, imdbID string, client *tmdb.Client, logger *log.Logger) bool {
@@ -42,7 +48,11 @@ func movieHomeReleaseAllowed(ctx context.Context, enabled bool, imdbID string, c
 		logger.Printf("[MovieAvailability] imdb=%s: movie identity unavailable; deferring", imdbID)
 		return false
 	}
-	dates, err := client.MovieReleaseDates(ctx, movies[0].ID)
+	return homeReleaseDated(ctx, movies[0].ID, imdbID, client, logger)
+}
+
+func homeReleaseDated(ctx context.Context, tmdbID int, imdbID string, client *tmdb.Client, logger *log.Logger) bool {
+	dates, err := client.MovieReleaseDates(ctx, tmdbID)
 	if ctx.Err() != nil {
 		return false
 	}
