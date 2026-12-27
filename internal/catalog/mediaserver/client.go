@@ -1,9 +1,13 @@
 package mediaserver
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"path"
+	"strings"
 	"time"
 
 	"tiramisu/internal/catalog"
@@ -75,6 +79,24 @@ type JellyfinClient struct {
 	Token string
 }
 
+type jellyfinFolder struct {
+	Locations []string `json:"Locations"`
+}
+
+type jellyfinUpdate struct {
+	Path       string `json:"Path"`
+	UpdateType string `json:"UpdateType"`
+}
+
+type jellyfinUpdates struct {
+	Updates []jellyfinUpdate `json:"Updates"`
+}
+
+func (c *JellyfinClient) authorize(req *http.Request) {
+	// Jellyfin 12.0 stopped parsing X-Emby-Token; the MediaBrowser scheme works on 10.x too.
+	req.Header.Set("Authorization", fmt.Sprintf("MediaBrowser Token=%q", c.Token))
+}
+
 // RefreshLibrary triggers a Jellyfin library scan. sectionID is ignored: the endpoint
 // refreshes every library, which is why a Jellyfin setup leaves the section IDs at 0.
 func (c *JellyfinClient) RefreshLibrary(ctx context.Context, _ int) error {
@@ -87,8 +109,7 @@ func (c *JellyfinClient) RefreshLibrary(ctx context.Context, _ int) error {
 	if err != nil {
 		return err
 	}
-	// Jellyfin 12.0 stopped parsing X-Emby-Token; the MediaBrowser scheme works on 10.x too.
-	req.Header.Set("Authorization", fmt.Sprintf("MediaBrowser Token=%q", c.Token))
+	c.authorize(req)
 
 	resp, err := catalog.Do(ctx, c.http, req)
 	if err != nil {
@@ -101,4 +122,81 @@ func (c *JellyfinClient) RefreshLibrary(ctx context.Context, _ int) error {
 	}
 
 	return nil
+}
+
+// UpdatePaths asks Jellyfin to scan only the given relative paths instead of the whole library.
+func (c *JellyfinClient) UpdatePaths(ctx context.Context, paths []string) error {
+	if c.URL == "" || c.Token == "" || len(paths) == 0 {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodGet, c.URL+"/Library/VirtualFolders", nil,
+	)
+	if err != nil {
+		return err
+	}
+	c.authorize(req)
+	resp, err := catalog.Do(ctx, c.http, req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("jellyfin virtual folders: status %d", resp.StatusCode)
+	}
+	var folders []jellyfinFolder
+	if err := json.NewDecoder(resp.Body).Decode(&folders); err != nil {
+		return fmt.Errorf("jellyfin virtual folders: %w", err)
+	}
+
+	updates := make([]jellyfinUpdate, 0, len(paths))
+	seen := make(map[string]bool, len(paths))
+	for _, rel := range paths {
+		mapped, ok := jellyfinMediaPath(folders, rel)
+		if !ok {
+			return fmt.Errorf("jellyfin: no library location for %q", rel)
+		}
+		if !seen[mapped] {
+			seen[mapped] = true
+			updates = append(updates, jellyfinUpdate{Path: mapped, UpdateType: "Created"})
+		}
+	}
+	body, err := json.Marshal(jellyfinUpdates{Updates: updates})
+	if err != nil {
+		return err
+	}
+	req, err = http.NewRequestWithContext(
+		ctx, http.MethodPost, c.URL+"/Library/Media/Updated", bytes.NewReader(body),
+	)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	c.authorize(req)
+	resp, err = catalog.Do(ctx, c.http, req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("jellyfin media update: status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func jellyfinMediaPath(folders []jellyfinFolder, rel string) (string, bool) {
+	rel = strings.TrimPrefix(strings.ReplaceAll(strings.TrimSpace(rel), "\\", "/"), "/")
+	head, rest, ok := strings.Cut(rel, "/")
+	if !ok || head == "" || rest == "" {
+		return "", false
+	}
+	for _, folder := range folders {
+		for _, location := range folder.Locations {
+			location = strings.TrimRight(location, "/")
+			if location != "" && strings.EqualFold(path.Base(location), head) {
+				return path.Join(location, rest), true
+			}
+		}
+	}
+	return "", false
 }

@@ -110,8 +110,7 @@ type Manager struct {
 	hashLocks *keyLocks // one lock per info hash
 	showLocks *keyLocks // one per show: exclusive for packs, shared for single episodes
 
-	refreshPending map[int]bool
-	refreshDirty   map[int]bool
+	refreshes map[int]*refreshState
 
 	diagMu   sync.Mutex // one consistency check at a time
 	lastDiag atomic.Pointer[Diagnosis]
@@ -465,7 +464,7 @@ func (m *Manager) Add(ctx context.Context, req AddRequest) (*AddResponse, error)
 		return nil, err
 	}
 
-	m.scheduleRefresh(m.section(kind))
+	m.scheduleRefresh(m.section(kind), mediaPaths(files)...)
 	m.cfg.Logger.Printf("[LibraryAPI] Added %s %q (%s): %d file(s)", kind, req.Title, hash[:8], len(files))
 	return &AddResponse{Hash: hash, Title: req.Title, Type: kind, Files: files}, nil
 }
