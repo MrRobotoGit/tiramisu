@@ -34,9 +34,9 @@ func normalizedNames(titles ...string) showNames {
 // SxxEyy marker, or carries it only after a spelled-out season.
 var reReleaseCut = regexp.MustCompile(`(?i)\b(seasons?[\s._-]*\d|complete\b|\d{3,4}p\b)`)
 
-// releaseShowName returns the show a release title names, or "" when nothing in the
-// title says where the name ends.
-func releaseShowName(title string) string {
+// releaseNameEnd is where the show's name ends in a release title's first line, or -1
+// when nothing in the title says.
+func releaseNameEnd(title string) int {
 	title = firstLine(title)
 	cut := -1
 	for _, re := range []*regexp.Regexp{reShowMarker, reReleaseCut} {
@@ -44,11 +44,18 @@ func releaseShowName(title string) string {
 			cut = m[0]
 		}
 	}
+	return cut
+}
+
+// releaseShowName returns the show a release title names, or "" when nothing in the
+// title says where the name ends.
+func releaseShowName(title string) string {
+	cut := releaseNameEnd(title)
 	if cut < 0 {
 		return ""
 	}
 	// Bilingual titles separate the names with a slash: the last one is the original.
-	return showPrefixFromFilename(strings.TrimRight(title[:cut], " /._-([") + " S01")
+	return showPrefixFromFilename(strings.TrimRight(firstLine(title)[:cut], " /._-([") + " S01")
 }
 
 // airedLimit is the last air date taken as out: tomorrow, since a release can be up
@@ -77,6 +84,13 @@ func (e *TVGoEngine) airedEpisodes(ctx context.Context, tmdbID int, next *tmdb.N
 		return next.EpisodeNumber
 	}
 	return next.EpisodeNumber - 1
+}
+
+// beyondAired reports an episode past those of its season that are out. A season TMDB
+// does not list has no limit.
+func (e *TVGoEngine) beyondAired(season, episode int) bool {
+	last, ok := e.airedEps[season]
+	return ok && episode > last
 }
 
 // namesAnotherShow reports a name that extends a known title and is exactly another

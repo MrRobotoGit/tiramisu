@@ -1,6 +1,7 @@
 package engines
 
 import (
+	"context"
 	"regexp"
 	"strings"
 	"unicode"
@@ -110,4 +111,66 @@ func filesMatchShow(filenames []string, knownTitles []string) (matched, decidabl
 		}
 	}
 	return !decidable, decidable
+}
+
+// releaseTitleNamesShow reports whether a release title may be the show's: one of the known
+// titles is among its words, or the title does not say which show it is.
+func releaseTitleNamesShow(title string, knownTitles []string) bool {
+	cut := releaseNameEnd(title)
+	if cut < 0 {
+		return true
+	}
+	// "&" and "and" are the same word here, which normalizeShowTitle does not know.
+	norm := func(s string) string { return normalizeShowTitle(strings.ReplaceAll(s, "&", " and ")) }
+	raw := firstLine(title)[:cut]
+	name := norm(raw) // with its year: some shows are named after one
+	bare := norm(reShowYear.ReplaceAllString(raw, " "))
+	if bare == "" {
+		return true
+	}
+	named := false
+	for _, k := range knownTitles {
+		known := norm(k)
+		if known == "" {
+			continue
+		}
+		named = true
+		if titlesMatch(bare, known) || titlesMatch(name, known) || hasWordRun(bare, known) || hasWordRun(name, known) {
+			return true
+		}
+	}
+	return !named
+}
+
+// hasWordRun reports consecutive words of name that spell known, whatever the spaces:
+// "group dandadan" holds "dan da dan", "the bears" does not hold "the bear".
+func hasWordRun(name, known string) bool {
+	words, want := strings.Fields(name), squashSpaces(known)
+	for i := range words {
+		run := ""
+		for _, w := range words[i:] {
+			if run += w; len(run) >= len(want) {
+				break
+			}
+		}
+		if run == want {
+			return true
+		}
+	}
+	return false
+}
+
+// releaseBelongsToShow is the sync's check on a torrent: its file names decide, and when
+// they carry no show ("S01E09 Title.mkv") the release title does.
+func (e *TVGoEngine) releaseBelongsToShow(ctx context.Context, files []FileStat, knownTitles []string, showName, releaseTitle string) bool {
+	names := make([]string, 0, len(files))
+	for _, f := range files {
+		names = append(names, f.Path)
+	}
+	if _, decidable := filesMatchShow(names, knownTitles); !decidable && !releaseTitleNamesShow(releaseTitle, knownTitles) {
+		e.logger.Printf("    [ShowMatch] %s: files name no show and the release is another's — %s",
+			showName, firstLine(releaseTitle))
+		return !tvShowMatchEnforce
+	}
+	return e.contentsBelongToShow(ctx, files, knownTitles, showName, releaseTitle)
 }
