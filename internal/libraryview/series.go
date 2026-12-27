@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"tiramisu/internal/catalog/tmdb"
 	"tiramisu/internal/library"
@@ -140,7 +141,8 @@ type SeriesAction struct {
 // ErrUnknownShow: the key names no show of the library.
 var ErrUnknownShow = errors.New("no such show in the library")
 
-// FindMissing searches the show now, only the seasons with holes.
+// FindMissing searches the show now, only the seasons with holes or with episodes already
+// aired after the last one on disk.
 func (v *View) FindMissing(key string) (*SeriesAction, error) {
 	sd, _, ok, err := v.seriesFresh(key)
 	if err != nil {
@@ -149,9 +151,18 @@ func (v *View) FindMissing(key string) (*SeriesAction, error) {
 	if !ok {
 		return nil, ErrUnknownShow
 	}
-	seasons := codeSeasons(append(append([]string{}, sd.holes...), sd.dead...))
-	if len(seasons) == 0 {
-		return nil, errors.New("no episode is missing between the ones on disk")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	aired, airedErr := v.airedAfter(ctx, sd)
+	if airedErr != nil {
+		v.d.Logf("[Library] aired episodes of %s: %s", key, redact(airedErr))
+	}
+	seasons := codeSeasons(append(append(append([]string{}, sd.holes...), sd.dead...), aired...))
+	switch {
+	case len(seasons) == 0 && airedErr != nil:
+		return nil, errors.New("no episode is missing between the ones on disk, and TMDB did not say which later ones have aired; try again in a moment")
+	case len(seasons) == 0:
+		return nil, errors.New("no aired episode is missing from the seasons on disk")
 	}
 	f, err := v.focuser()
 	if err != nil {

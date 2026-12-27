@@ -231,7 +231,8 @@ curl -s -X POST http://127.0.0.1:9080/api/library/jobs/<job_id>/cancel
 
 `key` is the show's folder under `tv/`, as `list` prints it in `fuse_path`.
 `find` searches now, with the TV sync's own rules, only the seasons with
-episodes missing between those on disk. `replace` blacklists the show's
+episodes missing between those on disk, or already aired after the last one
+(never one still to come). `replace` blacklists the show's
 releases by hash (the show stays wanted) and searches every season again: an
 episode is swapped only when a new release lands. `remove` removes every
 episode and blacklists the releases and the show. `started: false` means the
@@ -571,7 +572,7 @@ removes entries:
 | `list_library`, `list_gaps` | What the library holds; TV episodes the reaper removed |
 | `remove_entries` | Preview first; removes only with `confirm`, for good or to replace |
 | `check_consistency` | Read-only check of the library against the engine: orphan torrents, stubs pointing to missing torrents, registry drift; fixes nothing |
-| `find_missing_episodes` | Searches a show now, only the seasons with episodes missing |
+| `find_missing_episodes` | Searches a show now, only the seasons with episodes missing or aired and not on disk |
 | `replace_show_releases` | Blacklists a show's releases and searches every season again; episodes swap only when a new release lands |
 | `remove_show` | Preview first; with `confirm`, removes every episode and blacklists the show |
 

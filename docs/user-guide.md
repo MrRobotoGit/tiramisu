@@ -397,7 +397,8 @@ http://<your-pi-ip>:9080/library
   **Replace release** (blacklists the release and runs the movie sync for another) and
   **Remove** (blacklists it for good).
 - **A series** opens the same panel with its seasons and three actions:
-  **Find missing episodes** searches now, only the seasons with holes; **Replace
+  **Find missing episodes** searches now, only the seasons with holes or with
+  aired episodes not on disk; **Replace
   release** blacklists the releases on disk and searches every season again, swapping
   each episode only when a new release is found; **Remove** removes every episode and
   blacklists the show. Both searches follow the TV sync's own rules and never run

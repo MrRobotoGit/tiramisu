@@ -338,7 +338,7 @@ var Groups = []Group{
 		{
 			Method: "POST", Path: "/api/library/series/{action}", Summary: "Find missing episodes, replace or remove a show",
 			Desc: "action is find, replace or remove; key is the show's folder under tv/ (as list prints it in fuse_path). " +
-				"find searches now, with the TV sync's own rules, only the seasons with episodes missing between those on disk. " +
+				"find searches now, with the TV sync's own rules, only the seasons with episodes missing between those on disk, or already aired after the last one. " +
 				"replace blacklists the show's releases by hash (the show stays wanted) and searches every season again; an episode is swapped only when a new release lands. " +
 				"remove removes every episode and blacklists the releases and the show. started=false: the search waits for the TV sync in progress. " +
 				"replace and remove are refused on a node whose library comes from a friend. MCP: find_missing_episodes, replace_show_releases, remove_show.",
