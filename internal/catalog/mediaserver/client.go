@@ -92,6 +92,11 @@ type jellyfinUpdates struct {
 	Updates []jellyfinUpdate `json:"Updates"`
 }
 
+type jellyfinPathValidation struct {
+	Path   string `json:"Path"`
+	IsFile bool   `json:"IsFile"`
+}
+
 func (c *JellyfinClient) authorize(req *http.Request) {
 	// Jellyfin 12.0 stopped parsing X-Emby-Token; the MediaBrowser scheme works on 10.x too.
 	req.Header.Set("Authorization", fmt.Sprintf("MediaBrowser Token=%q", c.Token))
@@ -121,6 +126,30 @@ func (c *JellyfinClient) RefreshLibrary(ctx context.Context, _ int) error {
 		return fmt.Errorf("jellyfin refresh: status %d", resp.StatusCode)
 	}
 
+	return nil
+}
+
+func (c *JellyfinClient) validatePath(ctx context.Context, path string) error {
+	body, err := json.Marshal(jellyfinPathValidation{Path: path, IsFile: true})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(
+		ctx, http.MethodPost, c.URL+"/Environment/ValidatePath", bytes.NewReader(body),
+	)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	c.authorize(req)
+	resp, err := catalog.Do(ctx, c.http, req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("jellyfin validate path %q: status %d", path, resp.StatusCode)
+	}
 	return nil
 }
 
@@ -158,6 +187,9 @@ func (c *JellyfinClient) UpdatePaths(ctx context.Context, paths []string) error 
 		}
 		if !seen[mapped] {
 			seen[mapped] = true
+			if err := c.validatePath(ctx, mapped); err != nil {
+				return err
+			}
 			updates = append(updates, jellyfinUpdate{Path: mapped, UpdateType: "Created"})
 		}
 	}

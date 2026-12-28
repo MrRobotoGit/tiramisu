@@ -13,6 +13,7 @@ import (
 func TestJellyfinUpdatePaths(t *testing.T) {
 	var mu sync.Mutex
 	var posted []jellyfinUpdates
+	var validated []jellyfinPathValidation
 	var auth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -24,6 +25,13 @@ func TestJellyfinUpdatePaths(t *testing.T) {
 				{Locations: []string{"/media/movies"}},
 				{Locations: []string{"/media/tv"}},
 			})
+		case "/Environment/ValidatePath":
+			var body jellyfinPathValidation
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			validated = append(validated, body)
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
 		case "/Library/Media/Updated":
 			var body jellyfinUpdates
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -54,6 +62,10 @@ func TestJellyfinUpdatePaths(t *testing.T) {
 	defer mu.Unlock()
 	if auth != `MediaBrowser Token="tok"` {
 		t.Fatalf("auth = %q", auth)
+	}
+	if len(validated) != 2 || validated[0].Path != "/media/movies/Iron_Man_2_2010_2160p.mkv" || !validated[0].IsFile ||
+		validated[1].Path != "/media/tv/Severance/Season 02/S02E01.mkv" || !validated[1].IsFile {
+		t.Fatalf("validated = %#v", validated)
 	}
 	if len(posted) != 1 || len(posted[0].Updates) != 2 {
 		t.Fatalf("posted = %#v", posted)
@@ -100,5 +112,44 @@ func TestJellyfinUpdatePathsRejectsAmbiguousLibraryLocations(t *testing.T) {
 	defer mu.Unlock()
 	if posted != 0 {
 		t.Fatalf("Media/Updated was called %d times on ambiguity", posted)
+	}
+}
+
+func TestJellyfinUpdatePathsRejectsMissingMappedPath(t *testing.T) {
+	var mu sync.Mutex
+	posted := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/Library/VirtualFolders":
+			_ = json.NewEncoder(w).Encode([]jellyfinFolder{
+				{Locations: []string{"/nas/Movies"}},
+			})
+		case "/Environment/ValidatePath":
+			var body jellyfinPathValidation
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body.Path != "/nas/Movies/A.mkv" || !body.IsFile {
+				t.Errorf("ValidatePath body = %#v", body)
+			}
+			w.WriteHeader(http.StatusNotFound)
+		case "/Library/Media/Updated":
+			mu.Lock()
+			posted++
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	client := &JellyfinClient{http: srv.Client(), URL: srv.URL, Token: "tok"}
+	err := client.UpdatePaths(context.Background(), []string{"movies/A.mkv"})
+	if err == nil || !strings.Contains(err.Error(), "validate path") {
+		t.Fatalf("UpdatePaths error = %v, want mapped-path validation error", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if posted != 0 {
+		t.Fatalf("Media/Updated was called %d times after a failed path validation", posted)
 	}
 }
