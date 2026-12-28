@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"tiramisu/internal/catalog/tmdb"
 	"tiramisu/internal/library"
 	"tiramisu/internal/metadb"
 	"tiramisu/internal/warmup"
@@ -180,6 +181,10 @@ type View struct {
 	building bool
 	err      error
 	errAt    time.Time
+
+	tmdb    func() (*tmdb.Client, error) // set once by Register; nil: no air dates
+	airedMu sync.Mutex
+	aired   map[string]airedEntry // by show and what it holds, for airedTTL
 }
 
 // index is every title of the last build, for the drawer and the full lists.

@@ -8,6 +8,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"tiramisu/internal/library"
+	"tiramisu/internal/releases"
 	"tiramisu/internal/syncer/engines"
 )
 
@@ -64,13 +65,8 @@ func (s *server) addRelease(ctx context.Context, _ *sdk.CallToolRequest, in AddI
 			return errResult(fmt.Errorf("hash %s is not among that search's candidates", in.Hash)), JobStarted{}, nil
 		}
 		cfg, download = sj.Config, c.DownloadURL
-		is4K := c.Is4K
-		req = library.AddRequest{Hash: c.Hash, ReleaseTitle: c.ReleaseTitle, Is4K: &is4K}
-		if sj.Type == "movie" {
-			req.Type, req.Title, req.Year, req.IMDB = "movie", sj.Title, sj.Year, sj.IMDB
-		} else {
-			req.Type, req.Title, req.FirstAirDate = "tv", sj.Result.ShowName, sj.Result.FirstAirDate
-			req.Season, req.Episode, req.QualityScore = c.Season, c.Episode, c.QualityScore
+		req = releases.Request(releases.Target{Type: sj.Type, IMDB: sj.IMDB, Title: sj.Title, Year: sj.Year}, sj.Result, *c)
+		if sj.Type == "tv" {
 			req.SeasonEpisodeCounts = sj.Result.SeasonEpisodeCounts
 			show, known, release := sj.Result.ShowName, sj.Result.KnownTitles, c.ReleaseTitle
 			matcher = func(context.Context) (func([]string) error, error) {

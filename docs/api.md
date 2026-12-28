@@ -231,7 +231,8 @@ curl -s -X POST http://127.0.0.1:9080/api/library/jobs/<job_id>/cancel
 
 `key` is the show's folder under `tv/`, as `list` prints it in `fuse_path`.
 `find` searches now, with the TV sync's own rules, only the seasons with
-episodes missing between those on disk. `replace` blacklists the show's
+episodes missing between those on disk, or already aired after the last one
+(never one still to come). `replace` blacklists the show's
 releases by hash (the show stays wanted) and searches every season again: an
 episode is swapped only when a new release lands. `remove` removes every
 episode and blacklists the releases and the show. `started: false` means the
@@ -331,6 +332,23 @@ curl -H "Authorization: Bearer $PLAYER_TOKEN" \
 #  "size":61203456789,"duration_sec":9339,"bitrate_kbps":52421,"head_bytes":67108864,
 #  "tail_ready":true,"added_ns":1764500000000000000,"last_used":1764900000}
 ```
+
+The app can ask for a title the library lacks: a film, or every aired season of
+a show (episodes already there are skipped). The engine picks the releases with
+your quality profile and files them by itself:
+
+```bash
+curl -X POST -H "Authorization: Bearer $PLAYER_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"type":"movie","tmdb_id":438631,"imdb_id":"tt1160419","title":"Dune","year":2021}' \
+  http://127.0.0.1:9080/api/player/v1/watchlist
+# 202 {"status":"accepted"}
+```
+
+The answer comes before the search starts and only says that the request was
+taken; the title shows up in `/api/player/v1/titles` once filed. One of `tmdb_id`
+and `imdb_id` is enough. With `movie_require_home_release` on, a film without a
+past digital or physical release date is not looked for. Requests in progress do
+not survive a restart; `503` means no TMDB key is configured.
 
 A `stop` sent to `/api/player/v1/events` answers with the header
 `X-Stall-Notice: 1` when the stall notice took the place of part of the film
@@ -571,7 +589,7 @@ removes entries:
 | `list_library`, `list_gaps` | What the library holds; TV episodes the reaper removed |
 | `remove_entries` | Preview first; removes only with `confirm`, for good or to replace |
 | `check_consistency` | Read-only check of the library against the engine: orphan torrents, stubs pointing to missing torrents, registry drift; fixes nothing |
-| `find_missing_episodes` | Searches a show now, only the seasons with episodes missing |
+| `find_missing_episodes` | Searches a show now, only the seasons with episodes missing or aired and not on disk |
 | `replace_show_releases` | Blacklists a show's releases and searches every season again; episodes swap only when a new release lands |
 | `remove_show` | Preview first; with `confirm`, removes every episode and blacklists the show |
 

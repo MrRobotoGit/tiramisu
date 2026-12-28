@@ -77,7 +77,9 @@ type TVGoEngine struct {
 	focusHook  func(context.Context, FocusRequest) // tests only
 	// showMinutes is the episode runtime of the show processShow is on, 0 when unknown.
 	showMinutes int
-	runWaiting  atomic.Bool // a scheduled Run waits for the engine
+	// airedEps is the last episode out per season of the show getStreams last searched.
+	airedEps   map[int]int
+	runWaiting atomic.Bool // a scheduled Run waits for the engine
 
 	invalidatePath func(string)
 
@@ -774,7 +776,6 @@ func (e *TVGoEngine) processShow(ctx context.Context, show tmdb.TVShow, seasons 
 
 	created := 0
 	seasonsComplete := make(map[int]bool)
-	seasonsEpCount := make(map[int]int)
 	e.unresolvedSeasons = make(map[int]bool)
 	e.resolvedSeasons = make(map[int]bool)
 	e.triedHashes = make(map[string]bool)
@@ -826,10 +827,12 @@ func (e *TVGoEngine) processShow(ctx context.Context, show tmdb.TVShow, seasons 
 		e.logger.Printf("    fullpack S%02d: %d created in %v (%s)", stream.Season, count, time.Since(t2).Round(time.Millisecond), stream.Title[:min(60, len(stream.Title))])
 		if count > 0 {
 			created += count
-			seasonsEpCount[stream.Season] += count
 			expected := tmdbSeasonEps[stream.Season]
-			total := seasonsEpCount[stream.Season]
-			if expected > 0 && total >= expected {
+			// Every episode settled, not as many created: a pack of two seasons lacking
+			// one episode still creates more than one season holds.
+			if expected > 0 && everyEpisode(expected, func(ep int) bool {
+				return e.processedThisRun[e.episodeKey(showName, stream.Season, ep)]
+			}) {
 				seasonsComplete[stream.Season] = true
 			} else if !stream.IsPartialPack && expected == 0 && count >= 5 {
 				seasonsComplete[stream.Season] = true
@@ -907,6 +910,36 @@ type seasonSearch struct {
 	RawSeen  bool
 }
 
+// airedBySeason is the last episode out per season; a season TMDB does not list is absent.
+func (e *TVGoEngine) airedBySeason(ctx context.Context, tmdbID int, details *tmdb.TVDetail) map[int]int {
+	// Build TMDB episode cap per season — used to reject streams beyond the canonical count
+	tmdbSeasonEps := make(map[int]int)
+	for _, sd := range details.Seasons {
+		if sd.SeasonNumber > 0 && sd.EpisodeCount > 0 {
+			tmdbSeasonEps[sd.SeasonNumber] = sd.EpisodeCount
+		}
+	}
+
+	// An episode that has not aired cannot have a release, so the cap for the season
+	// still airing is what has aired, not what TMDB lists. Without it the fallback asks
+	// Torrentio for future episodes and gets releases of a same-named older show back
+	// (production: "Dark Matter S02E10 Take the Shot" is Dark Matter 2015, not 2024).
+	airedSeasonEps := make(map[int]int, len(tmdbSeasonEps))
+	for season, count := range tmdbSeasonEps {
+		airedSeasonEps[season] = count
+	}
+	next := details.NextEpisodeToAir
+	for _, sd := range details.Seasons {
+		if sd.SeasonNumber > 0 && (sd.AirDate > airedLimit() || (next != nil && next.SeasonNumber > 0 && sd.SeasonNumber > next.SeasonNumber)) {
+			airedSeasonEps[sd.SeasonNumber] = 0
+		}
+	}
+	if next != nil && next.EpisodeNumber > 0 && next.SeasonNumber > 0 { // also outside the window: a pack may span it
+		airedSeasonEps[next.SeasonNumber] = e.airedEpisodes(ctx, tmdbID, next)
+	}
+	return airedSeasonEps
+}
+
 // getStreams returns the classified streams and, per season, what its search
 // established. Completeness is per season because the two sources cover different
 // ones: Prowlarr answers for the window, Torrentio fills only the seasons it left
@@ -943,31 +976,8 @@ func (e *TVGoEngine) getStreams(ctx context.Context, imdbID string, tmdbID int, 
 	var allStreams []prowlarr.Stream
 	seenHashes := make(map[string]bool)
 
-	// Build TMDB episode cap per season — used to reject streams beyond the canonical count
-	tmdbSeasonEps := make(map[int]int)
-	for _, sd := range details.Seasons {
-		if sd.SeasonNumber > 0 && sd.EpisodeCount > 0 {
-			tmdbSeasonEps[sd.SeasonNumber] = sd.EpisodeCount
-		}
-	}
-
-	// An episode that has not aired cannot have a release, so the cap for the season
-	// still airing is what has aired, not what TMDB lists. Without it the fallback asks
-	// Torrentio for future episodes and gets releases of a same-named older show back
-	// (production: "Dark Matter S02E10 Take the Shot" is Dark Matter 2015, not 2024).
-	airedSeasonEps := make(map[int]int, len(tmdbSeasonEps))
-	for season, count := range tmdbSeasonEps {
-		airedSeasonEps[season] = count
-	}
-	next := details.NextEpisodeToAir
-	for _, sd := range details.Seasons {
-		if sd.SeasonNumber > 0 && (sd.AirDate > airedLimit() || (next != nil && next.SeasonNumber > 0 && sd.SeasonNumber > next.SeasonNumber)) {
-			airedSeasonEps[sd.SeasonNumber] = 0
-		}
-	}
-	if next != nil && next.EpisodeNumber > 0 && next.SeasonNumber >= startSeason && next.SeasonNumber <= endSeason {
-		airedSeasonEps[next.SeasonNumber] = e.airedEpisodes(ctx, tmdbID, next)
-	}
+	airedSeasonEps := e.airedBySeason(ctx, tmdbID, details)
+	e.airedEps = airedSeasonEps
 
 	// Prowlarr primary
 	prowlarrComplete := true
@@ -1413,10 +1423,8 @@ func (e *TVGoEngine) processFullpack(ctx context.Context, showName, showIMDB str
 
 	var videoFiles []FileStat
 	for _, f := range info.FileStats {
-		if e.isVideoFile(f.Path) {
-			if f.Length >= e.minEpisodeSize(stream.Title) && f.Length <= tvMaxEpisodeSize && !isSample(f.Path) {
-				videoFiles = append(videoFiles, f)
-			}
+		if e.isEpisodeFile(f, stream.Title) && f.Length <= tvMaxEpisodeSize {
+			videoFiles = append(videoFiles, f)
 		}
 	}
 
@@ -1425,13 +1433,14 @@ func (e *TVGoEngine) processFullpack(ctx context.Context, showName, showIMDB str
 		return 0
 	}
 
-	if !e.contentsBelongToShow(ctx, videoFiles, knownTitles, showName, stream.Title) {
+	if !e.releaseBelongsToShow(ctx, videoFiles, knownTitles, showName, stream.Title) {
 		_, _ = e.dropTorrent(ctx, hash)
 		return 0
 	}
 
 	created := 0
 	skipped := 0
+	beyond := 0
 	cleanShow := e.getShowFolderName(showName, firstAirDate)
 
 	for _, vf := range videoFiles {
@@ -1442,6 +1451,10 @@ func (e *TVGoEngine) processFullpack(ctx context.Context, showName, showIMDB str
 		}
 
 		season, episode := epInfo[0], epInfo[1]
+		if e.beyondAired(season, episode) {
+			beyond++
+			continue
+		}
 		key := e.episodeKey(showName, season, episode)
 
 		if e.processedThisRun[key] {
@@ -1480,6 +1493,9 @@ func (e *TVGoEngine) processFullpack(ctx context.Context, showName, showIMDB str
 		}
 	}
 
+	if beyond > 0 {
+		e.logger.Printf("  fullpack: %d files past the aired episodes skipped", beyond)
+	}
 	if skipped > 0 && created == 0 {
 		e.logger.Printf("  fullpack skipped: %d/%d eps already at sufficient quality (score %d)", skipped, len(videoFiles), stream.QualityScore)
 	}
@@ -1533,7 +1549,7 @@ func (e *TVGoEngine) processSingle(ctx context.Context, showName, showIMDB strin
 	var bestFile *FileStat
 	for i := range info.FileStats {
 		f := &info.FileStats[i]
-		if e.isVideoFile(f.Path) && f.Length >= e.minEpisodeSize(title) && !isSample(f.Path) {
+		if e.isEpisodeFile(*f, title) {
 			if bestFile == nil || f.Length > bestFile.Length {
 				cp := *f
 				bestFile = &cp
@@ -1545,7 +1561,7 @@ func (e *TVGoEngine) processSingle(ctx context.Context, showName, showIMDB strin
 		return 0, true
 	}
 
-	if !e.contentsBelongToShow(ctx, []FileStat{*bestFile}, knownTitles, showName, title) {
+	if !e.releaseBelongsToShow(ctx, []FileStat{*bestFile}, knownTitles, showName, title) {
 		_, _ = e.dropTorrent(ctx, hash)
 		return 0, true
 	}
@@ -1575,41 +1591,36 @@ func (e *TVGoEngine) processSingle(ctx context.Context, showName, showIMDB strin
 	return 0, true
 }
 
+// getCompleteSeasons returns the average score of each season whose every episode is there.
+// Counting rows let one past the season's end stand in for a missing one. A dead episode is
+// missing too, or the season would skip the very search meant to replace it.
 func (e *TVGoEngine) getCompleteSeasons(showName string, details *tmdb.TVDetail) map[int]float64 {
-	normalized := reTVNonWord.ReplaceAllString(strings.ToLower(showName), "")
-
-	seasonEps := make(map[int]int)
-	for _, sd := range details.Seasons {
-		if sd.SeasonNumber > 0 && sd.EpisodeCount > 0 {
-			seasonEps[sd.SeasonNumber] = sd.EpisodeCount
-		}
-	}
-
 	complete := make(map[int]float64)
-	for sn, expected := range seasonEps {
-		var scores []int
-		// The key is "<normalized show>_sXXeYY", so the show segment has to be anchored:
-		// a bare prefix counts every show whose name starts the same way, and "ted"
-		// would be filled in by "tedlasso" (nine such pairs in production).
-		prefix := fmt.Sprintf("%s_s%02de", normalized, sn)
-		for key, entry := range e.registry {
-			// A dead episode does not count towards its season: leaving it in would keep
-			// the season "complete", and the cascade below would skip the very search
-			// meant to replace it.
-			if strings.HasPrefix(key, prefix) && !e.isDeadEpisode(key) {
-				scores = append(scores, entry.QualityScore)
-			}
+	for _, sd := range details.Seasons {
+		if sd.SeasonNumber <= 0 || sd.EpisodeCount <= 0 {
+			continue
 		}
-		if len(scores) >= expected {
-			sum := 0
-			for _, s := range scores {
-				sum += s
-			}
-			complete[sn] = float64(sum) / float64(len(scores))
+		sum := 0
+		if everyEpisode(sd.EpisodeCount, func(ep int) bool {
+			key := e.episodeKey(showName, sd.SeasonNumber, ep)
+			entry, ok := e.registry[key]
+			sum += entry.QualityScore
+			return ok && !e.isDeadEpisode(key)
+		}) {
+			complete[sd.SeasonNumber] = float64(sum) / float64(sd.EpisodeCount)
 		}
 	}
-
 	return complete
+}
+
+// everyEpisode reports whether have holds for episodes 1 to count.
+func everyEpisode(count int, have func(ep int) bool) bool {
+	for ep := 1; ep <= count; ep++ {
+		if !have(ep) {
+			return false
+		}
+	}
+	return true
 }
 
 // reconcileRegistry removes registry entries whose backing MKV file no longer
@@ -1894,6 +1905,11 @@ func isSample(path string) bool {
 		}
 	}
 	return false
+}
+
+// isEpisodeFile reports a video large enough for an episode that is no sample or extra.
+func (e *TVGoEngine) isEpisodeFile(f FileStat, release string) bool {
+	return e.isVideoFile(f.Path) && f.Length >= e.minEpisodeSize(release) && !isSample(f.Path)
 }
 
 func (e *TVGoEngine) isVideoFile(path string) bool {

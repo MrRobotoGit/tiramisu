@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -180,6 +181,15 @@ type AddRequest struct {
 	// AcceptFiles vets the torrent's file list once metadata arrives; an error drops
 	// the torrent and becomes a 422. Not part of the HTTP contract.
 	AcceptFiles func(paths []string) error `json:"-"`
+	// SelectFiles, after AcceptFiles, returns the files the add may use; an error drops the
+	// torrent and becomes a 422.
+	SelectFiles func(files []FileStat) ([]FileStat, error) `json:"-"`
+	// MissingOnly files only what the library lacks: a film already there is refused with
+	// ErrInLibrary, a pack replaces no episode.
+	MissingOnly bool `json:"-"`
+	// ShowIMDB is stored in the episode registry; empty keeps the id already there. With
+	// MissingOnly it also tells the show from another of the same name.
+	ShowIMDB string `json:"-"`
 }
 
 // AddedFile is one stub written to disk.
@@ -438,6 +448,17 @@ func (m *Manager) Add(ctx context.Context, req AddRequest) (*AddResponse, error)
 		}
 	}
 
+	if req.SelectFiles != nil {
+		selected, err := req.SelectFiles(info.FileStats)
+		if err != nil {
+			dropped[hash] = true
+			return nil, &Error{Status: http.StatusUnprocessableEntity, Message: err.Error(), Err: err}
+		}
+		vetted := *info
+		vetted.FileStats = selected
+		info = &vetted
+	}
+
 	var files []AddedFile
 	if kind == "tv" {
 		files, err = m.addEpisodes(ctx, req, hash, magnet, info, dropped)
@@ -463,6 +484,15 @@ func (m *Manager) alreadyPresent(kind, hash string, req AddRequest) ([]AddedFile
 	}
 	if req.Episode <= 0 {
 		return nil, nil
+	}
+	if req.MissingOnly {
+		path, err := m.episodeStub(req.Title, req.FirstAirDate, req.ShowIMDB, req.Season, req.Episode)
+		if err != nil || path == "" {
+			return nil, err
+		}
+		st := readStub(path)
+		return []AddedFile{{Path: path, FusePath: m.fusePath(path), Size: st.Size, FileIndex: st.FileIndex,
+			Season: req.Season, Episode: req.Episode}}, nil
 	}
 	path := filepath.Join(m.cfg.TVDir, ShowFolderName(req.Title, req.FirstAirDate),
 		fmt.Sprintf("Season.%02d", req.Season),
@@ -558,6 +588,13 @@ func (m *Manager) addMovie(req AddRequest, hash, magnet string, info *TorrentSta
 		Is4K: is4K, Hash: hash,
 	})
 	path := filepath.Join(m.cfg.MoviesDir, name)
+	if req.MissingOnly {
+		if has, err := m.HasMovie(req.IMDB, req.Title, req.Year); err != nil {
+			return nil, err
+		} else if has {
+			return nil, &Error{Status: http.StatusConflict, Message: ErrInLibrary.Error(), Err: ErrInLibrary}
+		}
+	}
 	if err := WriteStub(path, m.streamURL(hash, file.ID), file.Length, magnet, req.IMDB); err != nil {
 		return nil, errf(http.StatusInternalServerError, "cannot write %s: %v", name, err)
 	}
@@ -636,7 +673,20 @@ func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet 
 	}
 	wanted = wanted[:0]
 	for _, w := range best {
+		if req.MissingOnly {
+			path, err := m.episodeStub(req.Title, req.FirstAirDate, req.ShowIMDB, w.season, w.episode)
+			if err != nil {
+				return nil, err
+			}
+			if path != "" {
+				continue
+			}
+		}
 		wanted = append(wanted, w)
+	}
+	// A special alone is not what a MissingOnly add is for: it only comes along.
+	if req.MissingOnly && !slices.ContainsFunc(wanted, func(w episodeFile) bool { return w.season > 0 }) {
+		return nil, errf(http.StatusConflict, "the library already has every episode of this torrent")
 	}
 
 	sort.Slice(wanted, func(i, j int) bool {
@@ -720,6 +770,9 @@ func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet 
 		// Reuse the row already read above: reading again would cost a query per
 		// episode and, on error, blank the id this very block exists to preserve.
 		showIMDB := p.entry.ShowIMDB
+		if req.ShowIMDB != "" {
+			showIMDB = req.ShowIMDB
+		}
 		if err := m.cfg.Registry.UpsertEpisode(key, metadb.EpisodeEntry{
 			EpisodeKey: key, QualityScore: req.QualityScore, Hash: hash,
 			FilePath: path, Source: "api", Created: time.Now().Unix(), ShowIMDB: showIMDB,
@@ -805,6 +858,12 @@ func (m *Manager) pickFileForEpisode(req AddRequest, files []FileStat) (*FileSta
 		return nil, errf(http.StatusUnprocessableEntity,
 			"episode %d is past season %d's %d episodes", req.Episode, req.Season, max)
 	}
+	// A special is no episode of another season; only file_index can choose one.
+	regular := slices.DeleteFunc(slices.Clone(files), func(f FileStat) bool { return isSpecial(f.Path) })
+	if len(regular) < len(files) && !slices.ContainsFunc(regular, func(f FileStat) bool { return IsVideoFile(f.Path) }) {
+		return nil, errf(http.StatusUnprocessableEntity, "the torrent holds only specials (season 0); file_index in /api/library/add chooses one on purpose")
+	}
+	files = regular
 
 	var exact, seasonless, fallback *FileStat
 	recognized := false

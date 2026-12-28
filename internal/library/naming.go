@@ -33,7 +33,10 @@ var (
 	reSpaces      = regexp.MustCompile(`\s+`)
 	reNonWord     = regexp.MustCompile(`[^a-z0-9]`)
 	reEpSxxExx    = regexp.MustCompile(`[Ss](\d+)[ ._-]?[Ee](\d+)`) // also s04.e01
-	reEpNxN       = regexp.MustCompile(`(\d+)x(\d+)`)
+	// Season 0 in a file name (not the "0x264" of "AAC2.0x264"), or the folder of the specials.
+	reSpecial    = regexp.MustCompile(`[Ss]0+[ ._-]*[Ee]\d|(?:^|\D)0+x\d{1,2}(?:\D|$)`)
+	reSpecialDir = regexp.MustCompile(`(?i)^(?:specials|(?:season|s)[ ._-]?0+)$`)
+	reEpNxN      = regexp.MustCompile(`(\d+)x(\d+)`)
 
 	// Anime names are read only by the manual add path; the scheduled sync keeps
 	// ParseSeasonEpisode so it never files an absolute number under a made-up season.
@@ -41,7 +44,7 @@ var (
 	reEpDash       = regexp.MustCompile(`(?:^|[^A-Za-z0-9])[._\s]*-[._\s]*(\d{1,4})(?:\.(\d+))?(v\d+)?`)
 	reEpSpecial    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(?:ova|oad|specials?|sp)(?:$|[\s._\-\]\)])`)
 	reSeasonFolder = regexp.MustCompile(`(?i)^(?:season|series|s)[ ._-]*(\d{1,2})$`)
-	reExtraDir     = regexp.MustCompile(`(?i)^(?:extras?|featurettes?|bonus(?:[ ._-]features)?|special[ ._-]features?|behind[ ._-]the[ ._-]scenes|deleted[ ._-]scenes|interviews?|trailers?|samples?|specials?)$`)
+	reExtraDir     = regexp.MustCompile(`(?i)^(?:extras?|featurettes?|bonus(?:[ ._-]features)?|special[ ._-]features?|behind[ ._-]the[ ._-]scenes|deleted[ ._-]scenes|interviews?|trailers?|samples?)$`)
 	reExtraName    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(?:featurette|extras?|behind[ ._-]the[ ._-]scenes|deleted[ ._-]scenes|bloopers?|making[ ._-]of|trailer|interview|sample)(?:$|[\s._\-\]\)])`)
 	reReleaseTrail = regexp.MustCompile(`(?i)^(?:end|fin|final|complete|v\d+|\d{3,4}p|4k|uhd|web(?:-?dl|-?rip)?|webrip|blu-?ray|bd(?:rip)?|hdtv|dvd(?:rip)?|remux|x26[45]|h\.?26[45]|hevc|avc|aac|flac|dual(?:[ ._-]?audio)?|multi|subs?)(?:$|[\s._()\[\]-])`)
 )
@@ -269,15 +272,17 @@ func parseManualEpisode(path string, seasonHint int, seasonCounts map[int]int) (
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	folderSeason := seasonFromFolders(path)
 	if s, e := ParseSeasonEpisode(stem); e > 0 {
-		if s <= 0 {
-			return 0, 0, true, false // S00 / specials
-		}
-		if max := seasonEpisodeCap(seasonCounts, s); max > 0 && e > max {
+		if s < 0 || (s == 0 && !reSpecial.MatchString(stem)) {
 			return 0, 0, true, false
+		}
+		if s > 0 {
+			if max := seasonEpisodeCap(seasonCounts, s); max > 0 && e > max {
+				return 0, 0, true, false
+			}
 		}
 		return s, e, true, true
 	}
-	if reEpSpecial.MatchString(stem) {
+	if isSpecial(path) || reEpSpecial.MatchString(stem) {
 		return 0, 0, true, false
 	}
 	ep, found, ok := parseAnimeEpisode(stem)
@@ -295,17 +300,36 @@ func parseManualEpisode(path string, seasonHint int, seasonCounts map[int]int) (
 }
 
 // ParseManualEpisode reads an episode from a torrent file path for the manual add
-// path (Library API / MCP). It knows S01E05 and 1x05 first, then anime-style names
-// without a season ("Episode 05", "Show - 01", "Show - 01v2"). A "Season N" folder
-// sets the season for season-less names; otherwise seasonHint applies. Extras,
-// OVAs/specials, fractional numbers and numbers past the season's episode count in
-// seasonCounts are refused rather than guessed.
+// path (Library API / MCP). It knows S01E05 and 1x05 first (with an explicit S00
+// kept as a special), then anime-style names without a season ("Episode 05",
+// "Show - 01", "Show - 01v2"). A "Season N" folder sets the season for
+// season-less names; otherwise seasonHint applies. Extras, OVA/special markers,
+// fractional numbers and numbers past the season's episode count in seasonCounts
+// are refused rather than guessed.
 func ParseManualEpisode(path string, seasonHint int, seasonCounts map[int]int) (int, int) {
 	season, episode, _, ok := parseManualEpisode(path, seasonHint, seasonCounts)
 	if !ok {
 		return 0, 0
 	}
 	return season, episode
+}
+
+// PackEpisode is the episode a pack's file names; season 0 is a special. Not ok when it names
+// none, or only looks like season 0 ("AAC2.0x264").
+func PackEpisode(path string) (season, episode int, ok bool) {
+	name := filepath.Base(path)
+	season, episode = ParseSeasonEpisode(name)
+	return season, episode, episode > 0 && (season > 0 || reSpecial.MatchString(name))
+}
+
+// isSpecial reports a file of season 0, by its name or its folder, as opposed to one that names
+// no season. A name with a regular season and episode wins over the folder.
+func isSpecial(path string) bool {
+	name := filepath.Base(path)
+	if season, episode := ParseSeasonEpisode(name); season > 0 && episode > 0 {
+		return false
+	}
+	return reSpecial.MatchString(name) || reSpecialDir.MatchString(filepath.Base(filepath.Dir(path)))
 }
 
 func IsVideoFile(path string) bool {

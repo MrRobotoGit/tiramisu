@@ -33,6 +33,7 @@ func Register(mux *http.ServeMux, d Deps) *View {
 	var p *posters
 	if d.PosterDir != "" {
 		p = newPosters(d.PosterDir, d.TMDBKey, v.d.Logf)
+		v.tmdb = p.tmdbClient
 		mux.HandleFunc("GET /api/library-view/poster", func(w http.ResponseWriter, r *http.Request) {
 			imdb := r.URL.Query().Get("imdb")
 			if !reIMDB.MatchString(imdb) {
@@ -313,7 +314,7 @@ func Register(mux *http.ServeMux, d Deps) *View {
 	})
 	mux.HandleFunc("GET /api/library-view/series", func(w http.ResponseWriter, r *http.Request) {
 		key := r.URL.Query().Get("key")
-		d, ok, err := v.Series(key)
+		d, ok, err := v.SeriesAired(r.Context(), key)
 		switch {
 		case err != nil:
 			v.d.Logf("[Library] WARNING: series: %v", err)

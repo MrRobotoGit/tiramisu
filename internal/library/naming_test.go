@@ -43,7 +43,9 @@ func TestParseManualEpisode(t *testing.T) {
 		{"Episode 05.5 - Half.mkv", 1, nil, 0, 0},
 		{"Show - OVA - 01 [1080p].mkv", 1, nil, 0, 0},
 		{"Show - Special - 02 [1080p].mkv", 1, nil, 0, 0},
-		{"Show.S00E02.mkv", 1, nil, 0, 0},
+		{"Specials/Show - 01.mkv", 1, nil, 0, 0},
+		// An explicit S00 is a special of season 0 (upstream PackEpisode semantics).
+		{"Show.S00E02.mkv", 1, nil, 0, 2},
 		{"Show 105 - 24 Hours Later.mkv", 1, nil, 0, 0},
 		{"Show - 25 [1080p].mkv", 2, map[int]int{2: 12}, 0, 0},
 		{"Show - 20 [1080p].mkv", 2, map[int]int{2: 24}, 2, 20},

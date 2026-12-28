@@ -24,21 +24,32 @@ var (
 	errClosed   = errors.New("player files closed for shutdown")
 )
 
-// live holds every handler's open files, for CloseFiles.
+// live holds what every handler has in progress, for Shutdown.
 var live struct {
 	mu  sync.Mutex
 	all []*handles
+
+	requests []Requests
 }
 
-// CloseFiles closes every file the player holds open and refuses new opens. Shutdown
-// calls it before exit: these reads go through this process's own FUSE mount, and one
-// still in the kernel when the process exits never gets an answer.
-func CloseFiles() {
+// Shutdown cancels the work on the titles asked for, closes every file the player holds open
+// and refuses new opens. It runs before exit: those reads go through our own FUSE mount, and
+// one still in the kernel when the process exits never gets an answer. The function returned
+// waits for the cancelled work to clean up.
+func Shutdown() (wait func()) {
 	live.mu.Lock()
-	all := live.all
+	all, requests := live.all, live.requests
 	live.mu.Unlock()
+	for _, r := range requests {
+		r.Stop()
+	}
 	for _, hs := range all {
 		hs.close()
+	}
+	return func() {
+		for _, r := range requests {
+			r.Wait()
+		}
 	}
 }
 

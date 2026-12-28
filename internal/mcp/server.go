@@ -15,6 +15,7 @@ import (
 	"tiramisu/internal/config"
 	"tiramisu/internal/library"
 	"tiramisu/internal/musicimport"
+	"tiramisu/internal/releases"
 	"tiramisu/internal/syncer/engines"
 )
 
@@ -126,17 +127,7 @@ func Register(mux *http.ServeMux, deps Deps) {
 
 // searchConfig is the live profile, translated as the syncers translate it.
 func (s *server) searchConfig() engines.SearchConfig {
-	c := s.deps.Config()
-	return engines.SearchConfig{
-		TMDBAPIKey:   c.TMDBAPIKey,
-		TorrentioURL: c.TorrentioURL,
-		ProwlarrCfg:  c.Prowlarr,
-		Language:     c.Language,
-		MovieWeights: c.QualityScoringConfig.MovieWeights(),
-		TVWeights:    c.QualityScoringConfig.TVWeights(),
-		Blacklist:    s.deps.Blacklist,
-		Logger:       s.deps.Logger,
-	}
+	return releases.SearchConfig(s.deps.Config(), s.deps.Blacklist, s.deps.Logger)
 }
 
 const instructions = `Tiramisu library tools. The library is virtual: adding a release writes a stub the media server scans; nothing is downloaded up front.

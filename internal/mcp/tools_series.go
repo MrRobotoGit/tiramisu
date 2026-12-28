@@ -39,7 +39,7 @@ type RemoveShowOutput struct {
 func (s *server) registerSeries(srv *sdk.Server) {
 	sdk.AddTool(srv, &sdk.Tool{
 		Name: "find_missing_episodes",
-		Description: "Search a show of the library now, only the seasons with episodes missing between those on disk, with the TV sync's own rules " +
+		Description: "Search a show of the library now, only the seasons with episodes missing between those on disk or already aired after the last one, with the TV sync's own rules " +
 			"(blacklist, language, seeders, Release Selection score, size floor, upgrade threshold). Runs in the background: started=false means it waits for the TV sync in progress.",
 	}, s.findMissing)
 	sdk.AddTool(srv, &sdk.Tool{
