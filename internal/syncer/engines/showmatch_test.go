@@ -16,6 +16,7 @@ func TestFilesMatchShowLeadingGroupTag(t *testing.T) {
 		{"plain title", []string{"Black Clover S02E11 Partner 1080p CR WEB-DL AAC2.0 H.264-VARYG.mkv"}, true},
 		{"bare episode file", []string{"S02E11.mkv"}, true},
 		{"wrong show stays rejected", []string{"[Feibanyama] Another Show S02E11 [1080p].mkv"}, false},
+		{"bracketed wrong show stays rejected", []string{"[Another Show] S02E11.mkv"}, false},
 		{"wrong show scene stays rejected", []string{"Another.Show.S02E11.1080p.WEB.H264-GRP.mkv"}, false},
 	}
 	for _, c := range cases {
@@ -43,6 +44,14 @@ func TestFilesMatchShowEpisodeTitles(t *testing.T) {
 		if got != c.matched {
 			t.Errorf("%s: filesMatchShow(%q) = %v, want %v", c.name, c.files, got, c.matched)
 		}
+	}
+}
+
+func TestFilesMatchShowBracketedTitle(t *testing.T) {
+	known := []string{"Oshi no Ko"}
+	got, _ := filesMatchShow([]string{"[Oshi no Ko] - 05 [1080p].mkv"}, known)
+	if !got {
+		t.Error("bracketed title should match the show")
 	}
 }
 

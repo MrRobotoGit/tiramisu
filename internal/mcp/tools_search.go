@@ -113,6 +113,22 @@ func (b *realBackend) ShowTitles(ctx context.Context, cfg engines.SearchConfig, 
 	return name, details.FirstAirDate, known, nil
 }
 
+// ShowSeasonEpisodeCounts returns TMDB's episode count per season for the manual
+// add path, which uses it to refuse absolute numbers past a season's run.
+func (b *realBackend) ShowSeasonEpisodeCounts(ctx context.Context, cfg engines.SearchConfig, tmdbID int) (map[int]int, error) {
+	details, _, err := engines.NewShowSearcher(cfg).KnownTitles(ctx, tmdbID)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[int]int{}
+	for _, sd := range details.Seasons {
+		if sd.SeasonNumber >= 0 && sd.EpisodeCount > 0 {
+			counts[sd.SeasonNumber] = sd.EpisodeCount
+		}
+	}
+	return counts, nil
+}
+
 func (b *realBackend) ShowMatcher(cfg engines.SearchConfig, show string, known []string, release string) func([]string) error {
 	return engines.NewShowSearcher(cfg).ShowMatcher(show, known, release)
 }

@@ -71,6 +71,7 @@ func (s *server) addRelease(ctx context.Context, _ *sdk.CallToolRequest, in AddI
 		} else {
 			req.Type, req.Title, req.FirstAirDate = "tv", sj.Result.ShowName, sj.Result.FirstAirDate
 			req.Season, req.Episode, req.QualityScore = c.Season, c.Episode, c.QualityScore
+			req.SeasonEpisodeCounts = sj.Result.SeasonEpisodeCounts
 			show, known, release := sj.Result.ShowName, sj.Result.KnownTitles, c.ReleaseTitle
 			matcher = func(context.Context) (func([]string) error, error) {
 				return s.deps.Backend.ShowMatcher(cfg, show, known, release), nil
@@ -99,6 +100,13 @@ func (s *server) addRelease(ctx context.Context, _ *sdk.CallToolRequest, in AddI
 					req.Title = name
 				}
 				req.FirstAirDate = first
+				if sc, ok := s.deps.Backend.(interface {
+					ShowSeasonEpisodeCounts(context.Context, engines.SearchConfig, int) (map[int]int, error)
+				}); ok {
+					if counts, err := sc.ShowSeasonEpisodeCounts(ctx, cfg, tmdbID); err == nil {
+						req.SeasonEpisodeCounts = counts
+					}
+				}
 				return s.deps.Backend.ShowMatcher(cfg, name, known, release), nil
 			}
 		}

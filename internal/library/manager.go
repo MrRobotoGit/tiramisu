@@ -156,10 +156,15 @@ type AddRequest struct {
 	// IMDB is written into a movie stub. Episode stubs carry none: see addEpisodes.
 	IMDB string `json:"imdb"`
 	// Is4K overrides the resolution read out of ReleaseTitle.
-	Is4K         *bool  `json:"is_4k"`
-	Season       int    `json:"season"`
-	Episode      int    `json:"episode"` // 0 with Season set means "season pack"
-	FirstAirDate string `json:"first_air_date"`
+	Is4K    *bool `json:"is_4k"`
+	Season  int   `json:"season"`
+	Episode int   `json:"episode"` // 0 with Season set means "season pack"
+	// SeasonEpisodeCounts caps season-less anime numbers against TMDB's episode
+	// count, so "Show - 25" requested as season 2 is refused rather than filed as
+	// S02E25. Optional; 0 or missing leaves the number uncapped.
+	SeasonEpisodeCounts map[int]int `json:"season_episode_counts,omitempty"`
+	SeasonEpisodeCount  int         `json:"season_episode_count,omitempty"`
+	FirstAirDate        string      `json:"first_air_date"`
 	// FileIndex picks one file inside the torrent; 0 means the largest video file.
 	FileIndex int `json:"file_index"`
 	// TorrentFile is the release's .torrent (base64 in JSON), when the caller fetched
@@ -604,16 +609,14 @@ func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet 
 		}
 		wanted = append(wanted, episodeFile{*file, req.Season, req.Episode})
 	} else {
+		counts := req.seasonEpisodeCounts()
 		for _, f := range info.FileStats {
 			if !IsVideoFile(f.Path) {
 				continue
 			}
-			season, episode := ParseSeasonEpisode(filepath.Base(f.Path))
+			season, episode := ParseManualEpisode(f.Path, req.Season, counts)
 			if episode == 0 {
 				continue
-			}
-			if season == 0 {
-				season = req.Season
 			}
 			wanted = append(wanted, episodeFile{f, season, episode})
 		}
@@ -779,22 +782,81 @@ func (m *Manager) dropTorrentIfUnused(ctx context.Context, hash string) bool {
 	return released
 }
 
-// pickFileForEpisode prefers the file whose name carries the requested episode number;
-// a single-episode torrent that does not name it falls back to the largest video file.
+func (r AddRequest) seasonEpisodeCounts() map[int]int {
+	if len(r.SeasonEpisodeCounts) > 0 {
+		return r.SeasonEpisodeCounts
+	}
+	if r.SeasonEpisodeCount > 0 {
+		return map[int]int{r.Season: r.SeasonEpisodeCount}
+	}
+	return nil
+}
+
+// pickFileForEpisode prefers the file whose name carries the requested episode number.
+// An exact SxxEyy match always wins over a season-less anime name; extras are left out
+// and a "Season N" folder has to agree with the requested season. A torrent that names
+// no episodes at all falls back to its largest video file, as before.
 func (m *Manager) pickFileForEpisode(req AddRequest, files []FileStat) (*FileStat, error) {
 	if req.FileIndex > 0 {
 		return m.pickFile(req.FileIndex, files)
 	}
+	counts := req.seasonEpisodeCounts()
+	if max := seasonEpisodeCap(counts, req.Season); max > 0 && req.Episode > max {
+		return nil, errf(http.StatusUnprocessableEntity,
+			"episode %d is past season %d's %d episodes", req.Episode, req.Season, max)
+	}
+
+	var exact, seasonless, fallback *FileStat
+	recognized := false
 	for i := range files {
-		if !IsVideoFile(files[i].Path) {
+		if !IsVideoFile(files[i].Path) || isExtraPath(files[i].Path) {
 			continue
 		}
-		if season, episode := ParseSeasonEpisode(filepath.Base(files[i].Path)); episode == req.Episode &&
-			(season == req.Season || season == 0) {
-			return &files[i], nil
+		season, episode, episodeLike, ok := parseManualEpisode(files[i].Path, req.Season, counts)
+		if episodeLike {
+			recognized = true
+		}
+		if !ok {
+			continue
+		}
+		if season != req.Season || episode != req.Episode {
+			continue
+		}
+		base := filepath.Base(files[i].Path)
+		stem := strings.TrimSuffix(base, filepath.Ext(base))
+		_, explicitEpisode := ParseSeasonEpisode(stem)
+		if explicitEpisode > 0 {
+			if exact == nil || files[i].Length > exact.Length {
+				exact = &files[i]
+			}
+		} else if seasonless == nil || files[i].Length > seasonless.Length {
+			seasonless = &files[i]
 		}
 	}
-	return m.pickFile(0, files)
+	if exact != nil {
+		return exact, nil
+	}
+	if seasonless != nil {
+		return seasonless, nil
+	}
+	// Fall back only when the torrent names no episode at all: a pack with other
+	// episodes in it must not yield a wrong one under the requested name.
+	if recognized {
+		return nil, errf(http.StatusUnprocessableEntity,
+			"no file in the torrent matches S%02dE%02d", req.Season, req.Episode)
+	}
+	for i := range files {
+		if !IsVideoFile(files[i].Path) || isExtraPath(files[i].Path) {
+			continue
+		}
+		if fallback == nil || files[i].Length > fallback.Length {
+			fallback = &files[i]
+		}
+	}
+	if fallback == nil {
+		return nil, errf(http.StatusUnprocessableEntity, "the torrent holds no video file")
+	}
+	return fallback, nil
 }
 
 // audioSection is the media server library of an audio section; audiobooks have
