@@ -7,6 +7,10 @@ import (
 
 const defaultRefreshDelay = 15 * time.Second
 
+// refreshRequestTimeout bounds each media-server request; a failed targeted update
+// gets its own full-scan attempt with a fresh timeout.
+var refreshRequestTimeout = 30 * time.Second
+
 // MediaServer is the Plex/Jellyfin library refresh. mediaserver.Client implements it.
 type MediaServer interface {
 	RefreshLibrary(ctx context.Context, sectionID int) error
@@ -86,10 +90,7 @@ func (m *Manager) runRefresh(section int, state *refreshState, delay time.Durati
 		state.queued = false
 		m.mu.Unlock()
 
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		err := m.applyRefresh(ctx, section, paths, full)
-		cancel()
-		if err != nil {
+		if err := m.applyRefresh(section, paths, full); err != nil {
 			m.cfg.Logger.Printf("[LibraryAPI] WARNING: library refresh failed: %v", err)
 		}
 
@@ -104,10 +105,12 @@ func (m *Manager) runRefresh(section int, state *refreshState, delay time.Durati
 	}
 }
 
-func (m *Manager) applyRefresh(ctx context.Context, section int, paths []string, full bool) error {
+func (m *Manager) applyRefresh(section int, paths []string, full bool) error {
 	if !full && len(paths) > 0 {
 		if refresher, ok := m.cfg.MediaServer.(PathRefresher); ok {
+			ctx, cancel := context.WithTimeout(context.Background(), refreshRequestTimeout)
 			err := refresher.UpdatePaths(ctx, paths)
+			cancel()
 			if err == nil {
 				m.cfg.Logger.Printf("[LibraryAPI] Media paths updated: %d path(s)", len(paths))
 				return nil
@@ -115,5 +118,7 @@ func (m *Manager) applyRefresh(ctx context.Context, section int, paths []string,
 			m.cfg.Logger.Printf("[LibraryAPI] WARNING: targeted refresh failed: %v; falling back to full scan", err)
 		}
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), refreshRequestTimeout)
+	defer cancel()
 	return m.cfg.MediaServer.RefreshLibrary(ctx, section)
 }

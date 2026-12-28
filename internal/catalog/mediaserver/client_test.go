@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -66,5 +67,38 @@ func TestJellyfinUpdatePaths(t *testing.T) {
 	}
 	if err := (&JellyfinClient{}).UpdatePaths(context.Background(), paths); err != nil {
 		t.Fatalf("disabled client: %v", err)
+	}
+}
+
+func TestJellyfinUpdatePathsRejectsAmbiguousLibraryLocations(t *testing.T) {
+	var mu sync.Mutex
+	posted := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/Library/VirtualFolders":
+			_ = json.NewEncoder(w).Encode([]jellyfinFolder{
+				{Locations: []string{"/nas/Movies"}},
+				{Locations: []string{"/tiramisu/movies"}},
+			})
+		case "/Library/Media/Updated":
+			mu.Lock()
+			posted++
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	client := &JellyfinClient{http: srv.Client(), URL: srv.URL, Token: "tok"}
+	err := client.UpdatePaths(context.Background(), []string{"movies/A.mkv"})
+	if err == nil || !strings.Contains(err.Error(), "ambiguous library locations") {
+		t.Fatalf("UpdatePaths error = %v, want ambiguous-library error", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if posted != 0 {
+		t.Fatalf("Media/Updated was called %d times on ambiguity", posted)
 	}
 }

@@ -152,9 +152,9 @@ func (c *JellyfinClient) UpdatePaths(ctx context.Context, paths []string) error 
 	updates := make([]jellyfinUpdate, 0, len(paths))
 	seen := make(map[string]bool, len(paths))
 	for _, rel := range paths {
-		mapped, ok := jellyfinMediaPath(folders, rel)
-		if !ok {
-			return fmt.Errorf("jellyfin: no library location for %q", rel)
+		mapped, err := jellyfinMediaPath(folders, rel)
+		if err != nil {
+			return err
 		}
 		if !seen[mapped] {
 			seen[mapped] = true
@@ -184,19 +184,32 @@ func (c *JellyfinClient) UpdatePaths(ctx context.Context, paths []string) error 
 	return nil
 }
 
-func jellyfinMediaPath(folders []jellyfinFolder, rel string) (string, bool) {
+func jellyfinMediaPath(folders []jellyfinFolder, rel string) (string, error) {
 	rel = strings.TrimPrefix(strings.ReplaceAll(strings.TrimSpace(rel), "\\", "/"), "/")
 	head, rest, ok := strings.Cut(rel, "/")
 	if !ok || head == "" || rest == "" {
-		return "", false
+		return "", fmt.Errorf("jellyfin: invalid media path %q", rel)
 	}
+	var matches []string
+	seen := map[string]bool{}
 	for _, folder := range folders {
 		for _, location := range folder.Locations {
-			location = strings.TrimRight(location, "/")
+			location = strings.TrimRight(strings.ReplaceAll(strings.TrimSpace(location), "\\", "/"), "/")
 			if location != "" && strings.EqualFold(path.Base(location), head) {
-				return path.Join(location, rest), true
+				mapped := path.Join(location, rest)
+				if !seen[mapped] {
+					seen[mapped] = true
+					matches = append(matches, mapped)
+				}
 			}
 		}
 	}
-	return "", false
+	switch len(matches) {
+	case 0:
+		return "", fmt.Errorf("jellyfin: no library location for %q", rel)
+	case 1:
+		return matches[0], nil
+	default:
+		return "", fmt.Errorf("jellyfin: ambiguous library locations for %q: %s", rel, strings.Join(matches, ", "))
+	}
 }

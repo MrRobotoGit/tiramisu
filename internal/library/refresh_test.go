@@ -12,40 +12,52 @@ import (
 )
 
 type fakeMediaServer struct {
-	mu        sync.Mutex
-	updates   [][]string
-	full      int
-	updateErr error
-	calls     chan struct{}
+	mu            sync.Mutex
+	updates       [][]string
+	full          int
+	updateErr     error
+	blockUpdate   bool
+	updateCtxErr  error
+	refreshCtxErr error
 }
 
 func newFakeMediaServer() *fakeMediaServer {
-	return &fakeMediaServer{calls: make(chan struct{}, 10)}
+	return &fakeMediaServer{}
 }
 
-func (f *fakeMediaServer) RefreshLibrary(context.Context, int) error {
+func (f *fakeMediaServer) RefreshLibrary(ctx context.Context, _ int) error {
 	f.mu.Lock()
 	f.full++
+	f.refreshCtxErr = ctx.Err()
 	f.mu.Unlock()
-	f.calls <- struct{}{}
 	return nil
 }
 
-func (f *fakeMediaServer) UpdatePaths(_ context.Context, paths []string) error {
+func (f *fakeMediaServer) UpdatePaths(ctx context.Context, paths []string) error {
+	if f.blockUpdate {
+		<-ctx.Done()
+	}
 	f.mu.Lock()
 	f.updates = append(f.updates, append([]string(nil), paths...))
+	f.updateCtxErr = ctx.Err()
+	err := f.updateErr
+	if f.blockUpdate {
+		err = ctx.Err()
+	}
 	f.mu.Unlock()
-	f.calls <- struct{}{}
-	return f.updateErr
+	return err
 }
 
-func waitRefreshCall(t *testing.T, f *fakeMediaServer) {
+func waitRefresh(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	select {
-	case <-f.calls:
-	case <-time.After(2 * time.Second):
-		t.Fatal("refresh not called")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(time.Millisecond)
 	}
+	t.Fatalf("refresh not reached: %s", what)
 }
 
 func newRefreshManager(f *fakeMediaServer) *Manager {
@@ -61,7 +73,11 @@ func TestScheduleRefreshTargetsPathsAndFallsBack(t *testing.T) {
 	manager := newRefreshManager(fake)
 	manager.scheduleRefresh(0, "movies/A.mkv")
 	manager.scheduleRefresh(0, "movies/B.mkv", "movies/A.mkv")
-	waitRefreshCall(t, fake)
+	waitRefresh(t, "targeted refresh", func() bool {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		return len(fake.updates) == 1
+	})
 
 	fake.mu.Lock()
 	updates, full := append([][]string(nil), fake.updates...), fake.full
@@ -75,23 +91,51 @@ func TestScheduleRefreshTargetsPathsAndFallsBack(t *testing.T) {
 	}
 
 	manager.scheduleRefresh(0)
-	waitRefreshCall(t, fake)
-	fake.mu.Lock()
-	full = fake.full
-	fake.mu.Unlock()
-	if full != 1 {
-		t.Fatalf("full scans = %d, want 1", full)
-	}
+	waitRefresh(t, "full refresh", func() bool {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		return fake.full == 1
+	})
 
-	failing := &fakeMediaServer{updateErr: errors.New("404"), calls: make(chan struct{}, 10)}
+	failing := newFakeMediaServer()
+	failing.updateErr = errors.New("404")
 	failingManager := newRefreshManager(failing)
 	failingManager.scheduleRefresh(0, "movies/A.mkv")
-	waitRefreshCall(t, failing)
+	waitRefresh(t, "failed update followed by full fallback", func() bool {
+		failing.mu.Lock()
+		defer failing.mu.Unlock()
+		return len(failing.updates) == 1 && failing.full == 1
+	})
 	failing.mu.Lock()
 	updates, full = failing.updates, failing.full
 	failing.mu.Unlock()
 	if len(updates) != 1 || full != 1 {
 		t.Fatalf("updates=%#v full=%d", updates, full)
+	}
+}
+
+func TestRefreshFallbackGetsItsOwnTimeout(t *testing.T) {
+	previous := refreshRequestTimeout
+	refreshRequestTimeout = 25 * time.Millisecond
+	defer func() { refreshRequestTimeout = previous }()
+
+	fake := newFakeMediaServer()
+	fake.blockUpdate = true
+	manager := newRefreshManager(fake)
+	manager.scheduleRefresh(0, "movies/A.mkv")
+	waitRefresh(t, "full refresh after update timeout", func() bool {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		return fake.full == 1
+	})
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.updateCtxErr != context.DeadlineExceeded {
+		t.Fatalf("targeted update context error = %v, want deadline exceeded", fake.updateCtxErr)
+	}
+	if fake.refreshCtxErr != nil {
+		t.Fatalf("fallback refresh received an expired context: %v", fake.refreshCtxErr)
 	}
 }
 
