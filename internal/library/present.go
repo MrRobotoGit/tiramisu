@@ -30,6 +30,7 @@ func (m *Manager) HasMovie(imdb, title string, year int) (bool, error) {
 		return false, err
 	}
 	prefix := strings.ToLower(fmt.Sprintf("%s_%d_", SanitizeMovieName(title), year))
+	legacyPrefix := strings.ToLower(fmt.Sprintf("%s_%d_", legacySanitizeMovieName(title), year))
 	for _, it := range items {
 		if it.IMDB != "" {
 			if it.IMDB == imdb {
@@ -37,7 +38,8 @@ func (m *Manager) HasMovie(imdb, title string, year int) (bool, error) {
 			}
 			continue
 		}
-		if strings.HasPrefix(strings.ToLower(filepath.Base(it.Path)), prefix) {
+		name := strings.ToLower(filepath.Base(it.Path))
+		if strings.HasPrefix(name, prefix) || (legacyPrefix != prefix && strings.HasPrefix(name, legacyPrefix)) {
 			return true, nil
 		}
 	}

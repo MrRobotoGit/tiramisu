@@ -15,6 +15,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 var (
@@ -49,7 +52,26 @@ type MovieName struct {
 	Hash         string
 }
 
+// SanitizeMovieName turns a movie title into a safe filename component while keeping
+// Unicode letters (Jellyfin and Plex read the title from the stub filename). NFC is
+// required by validatePathSyntax, and legacy titles without accents keep the same name.
 func SanitizeMovieName(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range norm.NFC.String(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || r == '.' || r == '_' || r == '-' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	clean := reUnderscores.ReplaceAllString(b.String(), "_")
+	return strings.Trim(clean, "_")
+}
+
+// legacySanitizeMovieName is the old ASCII-only rule. It is kept for looking up
+// stubs written before accents were preserved.
+func legacySanitizeMovieName(s string) string {
 	s = reMovieUnsafe.ReplaceAllString(s, "_")
 	s = reUnderscores.ReplaceAllString(s, "_")
 	return strings.Trim(s, "_")
