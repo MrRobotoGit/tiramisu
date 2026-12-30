@@ -99,6 +99,7 @@ func TestParseSeasonEpisodeLeavesAnimeNames(t *testing.T) {
 		{"Black_Clover_S02E10_48877770.mkv", 2, 10},
 		{"Show 1x05.mkv", 1, 5},
 		{"Show.S00E01.Special.mkv", 0, 1},
+		{"Mr.Robot.0x07.mkv", 0, 7},
 		{"[Erai-raws] Hakata Tonkotsu Ramens - 01 [1080p][Multiple Subtitle].mkv", 0, 0},
 		{"Episode 05 - Tryouts.mkv", 0, 0},
 		{"[G] Show - 05 [1920x1080].mkv", 0, 0},
@@ -140,7 +141,13 @@ func TestParseManualEpisode(t *testing.T) {
 		{"Show - NCED - 02 [1080p].mkv", 1, nil, 0, 0},
 		{"Specials/Show - 01.mkv", 1, nil, 0, 0},
 		{"Show.S00E02.mkv", 1, nil, 0, 2},
+		{"Mr.Robot.0x07.mkv", 1, nil, 0, 7},
 		{"Show 105 - 24 Hours Later.mkv", 1, nil, 0, 0},
+		{"Show - 05 - The Title.mkv", 1, nil, 1, 5},
+		{"Show - 1080p.mkv", 1, nil, 0, 0},
+		{"The Daily Show - 2026-12-15.mkv", 1, nil, 0, 0},
+		{"Trailer Park Boys - Pilot.mkv", 1, nil, 0, 0},
+		{"Extras.105.mkv", 1, nil, 0, 0},
 		{"Show - 25 [1080p].mkv", 2, map[int]int{2: 12}, 0, 0},
 		{"Show - 20 [1080p].mkv", 2, map[int]int{2: 24}, 2, 20},
 		// Season-less numbers are refused when their season is not the requested one.
@@ -192,6 +199,22 @@ func TestParseManualEpisodesDouble(t *testing.T) {
 	}
 	if _, eps, _, _, ok := parseManualEpisodes("Show.S01E05-1080p.mkv", 1, nil); !ok || len(eps) != 1 {
 		t.Errorf("resolution after dash must not become an episode: got %v ok %v", eps, ok)
+	}
+	_, eps, _, _, ok := parseManualEpisodes("Show.S01E01-E04.1080p.mkv", 1, nil)
+	if !ok || len(eps) != 4 || eps[0] != 1 || eps[3] != 4 {
+		t.Errorf("range should cover 1..4: got %v ok %v", eps, ok)
+	}
+}
+
+func TestPackEpisodeSeasonZeroNxN(t *testing.T) {
+	if season, ep, ok := PackEpisode("Mr.Robot.0x07.mkv"); !ok || season != 0 || ep != 7 {
+		t.Errorf("PackEpisode(0x07) = (%d,%d,%v), want (0,7,true)", season, ep, ok)
+	}
+	if season, ep, _, _, ok := parseManualEpisodes("Mr.Robot.0x07.mkv", 1, nil); !ok || season != 0 || ep[0] != 7 {
+		t.Errorf("manual pack parse of 0x07 = (%d,%v,%v), want (0,[7],true)", season, ep, ok)
+	}
+	if _, _, ok := PackEpisode("Mr.Robot.AAC2.0x264.mkv"); ok {
+		t.Error("AAC2.0x264 must not be read as an episode")
 	}
 }
 
@@ -270,5 +293,33 @@ func TestPickFileForEpisodeStrict(t *testing.T) {
 	})
 	if err != nil || picked.ID != 2 {
 		t.Fatalf("AAC2.0x264 must not count as an episode or block fallback: got %+v, err %v", picked, err)
+	}
+
+	// Formats that name no episode still fall back to the only/largest video.
+	for _, name := range []string{
+		"Show - 1080p.mkv",
+		"The Daily Show - 2026-12-15.mkv",
+		"Trailer Park Boys - Pilot.mkv",
+		"Extras.105.mkv",
+	} {
+		req = AddRequest{Season: 1, Episode: 5}
+		picked, err = m.pickFileForEpisode(req, []FileStat{{ID: 1, Path: name, Length: 500}})
+		if err != nil || picked.ID != 1 {
+			t.Fatalf("%s should fall back to the video: got %+v, err %v", name, picked, err)
+		}
+	}
+
+	// Anime dash title format is read directly.
+	req = AddRequest{Season: 1, Episode: 5}
+	picked, err = m.pickFileForEpisode(req, []FileStat{{ID: 1, Path: "Show - 05 - The Title.mkv", Length: 500}})
+	if err != nil || picked.ID != 1 {
+		t.Fatalf("Show - 05 - The Title should match E05: got %+v, err %v", picked, err)
+	}
+
+	// Asking for an episode inside a range matches the file.
+	req = AddRequest{Season: 1, Episode: 3}
+	picked, err = m.pickFileForEpisode(req, []FileStat{{ID: 1, Path: "Show.S01E01-E04.1080p.mkv", Length: 500}})
+	if err != nil || picked.ID != 1 {
+		t.Fatalf("E03 should match S01E01-E04: got %+v, err %v", picked, err)
 	}
 }

@@ -210,8 +210,12 @@ func ParseSeasonEpisode(filename string) (int, int) {
 }
 
 // validNxN rejects resolution and codec spellings: 1920x1080 has a season-like first number
-// far past any real season, and AAC2.0x264 carries the codec as 0x264.
+// far past any real season, and AAC2.0x264 carries the codec as 0x264. Season 0 is the
+// specials numbering ("0x07") and stays valid.
 func validNxN(season, episode int) bool {
+	if season == 0 {
+		return episode >= 1 && episode <= 99
+	}
 	return season >= 1 && season <= 99 && episode >= 1 && episode <= 999
 }
 
@@ -241,10 +245,19 @@ func parseExplicitEpisodes(stem string) (season int, episodes []int, matchEnd in
 				break // "S01E05-1080p": 1080 is a resolution, not an episode
 			}
 			n, _ := strconv.Atoi(rest[m[2]:m[3]])
-			if n <= 0 || n == episodes[len(episodes)-1] {
+			last := episodes[len(episodes)-1]
+			if n <= 0 || n <= last {
 				break
 			}
-			episodes = append(episodes, n)
+			// A range ("S01E01-E04") covers every number in between; a double
+			// episode ("S01E05E06", "S01E05-E06") adds just the next one.
+			if n-last > 50 {
+				episodes = append(episodes, n)
+			} else {
+				for ep := last + 1; ep <= n; ep++ {
+					episodes = append(episodes, ep)
+				}
+			}
 			rest = after
 		}
 		return season, episodes, loc[1], true
@@ -310,6 +323,37 @@ func hasExtraDir(dirs []string, stem string) bool {
 	return false
 }
 
+// isBareExtraName matches names that are themselves an extra clip ("Featurette",
+// "Behind the Scenes"), not a show called "Trailer Park Boys" or "Extras".
+func isBareExtraName(stem string) bool {
+	loc := reExtraName.FindStringIndex(stem)
+	if loc == nil || loc[0] != 0 {
+		return false
+	}
+	rest := strings.TrimLeft(stem[loc[1]:], " ._-")
+	if rest == "" {
+		return true
+	}
+	return reReleaseTrail.MatchString(rest)
+}
+
+// animeTitleIsExtra checks for extras only after an episode marker in names
+// without SxxEyy: the show name itself may start with Extras or Trailer.
+func animeTitleIsExtra(stem string) bool {
+	if m := reEpWord.FindStringIndex(stem); m != nil {
+		return reExtraName.MatchString(stem[m[1]:])
+	}
+	if locs := reEpDash.FindAllStringSubmatchIndex(stem, -1); len(locs) > 0 {
+		for _, loc := range locs {
+			if reExtraName.MatchString(stem[loc[1]:]) {
+				return true
+			}
+		}
+		return false
+	}
+	return isBareExtraName(stem)
+}
+
 // isExtraPath reports whether a path without an explicit SxxEyy sits in an extras
 // folder or names an extra in its filename. Manual adds must not file a
 // behind-the-scenes clip as an episode.
@@ -319,7 +363,7 @@ func isExtraPath(path string) bool {
 	if hasSampleDir(dirs, stem) || hasExtraDir(dirs, stem) {
 		return true
 	}
-	return reExtraName.MatchString(stem)
+	return animeTitleIsExtra(stem)
 }
 
 // explicitIsExtra checks only what may exclude a file with a valid SxxEyy: an
@@ -371,11 +415,59 @@ func seasonEpisodeCap(seasonCounts map[int]int, season int) int {
 }
 
 func dashTrailerOK(rem string) bool {
+	// A second " - " introduces the episode title: "Show - 05 - The Title".
+	trimmed := strings.TrimLeft(rem, " ")
+	if strings.HasPrefix(trimmed, "-") && len(trimmed) > 1 && (trimmed[1] == ' ' || trimmed[1] == '\t') {
+		return strings.TrimSpace(trimmed[2:]) != ""
+	}
 	rem = strings.TrimLeft(rem, " ._-")
 	if rem == "" || rem[0] == '[' || rem[0] == '(' {
 		return true
 	}
 	return reReleaseTrail.MatchString(rem)
+}
+
+var reDateTail = regexp.MustCompile(`^[-._]\d{1,2}[-._]\d{1,2}(?:$|[^0-9])`)
+
+// precedingTokenIsNumber reports whether the token just before a dash is pure
+// digits: "Show 105 - 24 Hours Later" is not episode 24 under a title.
+func precedingTokenIsNumber(stem string, loc []int) bool {
+	segment := stem[loc[0]:loc[2]]
+	dashRel := strings.LastIndex(segment, "-")
+	if dashRel < 0 {
+		return false
+	}
+	before := strings.TrimRight(stem[:loc[0]+dashRel], " ._-")
+	if before == "" {
+		return false
+	}
+	token := before[strings.LastIndexAny(before, " ._-")+1:]
+	if token == "" {
+		return false
+	}
+	for i := 0; i < len(token); i++ {
+		if token[i] < '0' || token[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func resolutionTail(tail string) bool {
+	if tail == "" {
+		return false
+	}
+	if (tail[0] == 'p' || tail[0] == 'i') && (len(tail) == 1 || !isWordByte(tail[1])) {
+		return true
+	}
+	if tail[0] == 'x' || tail[0] == 'X' {
+		i := 1
+		for i < len(tail) && tail[i] >= '0' && tail[i] <= '9' {
+			i++
+		}
+		return i > 1 && (i == len(tail) || !isWordByte(tail[i]))
+	}
+	return false
 }
 
 // parseAnimeEpisode reads the season-less anime forms ("Episode 05 - Tryouts",
@@ -400,7 +492,6 @@ func parseAnimeEpisode(stem string) (episode int, found bool, ok bool) {
 	// starting with a number) is not mistaken for episode 24.
 	var picked []int
 	for _, loc := range reEpDash.FindAllStringSubmatchIndex(stem, -1) {
-		found = true
 		end := loc[1]
 		// A decimal episode ("12.5") is refused rather than truncated to 12.
 		if len(loc) >= 6 && loc[4] >= 0 && loc[5] > loc[4] {
@@ -410,7 +501,15 @@ func parseAnimeEpisode(stem string) (episode int, found bool, ok bool) {
 		if err != nil || n <= 0 {
 			continue
 		}
-		if !dashTrailerOK(stem[end:]) {
+		tail := stem[end:]
+		// Resolutions, dates and a numbered title before the dash are not
+		// episode markers: ignore them without blocking the unnamed fallback.
+		if resolutionTail(tail) || (len(stem[loc[2]:loc[3]]) == 4 && reDateTail.MatchString(tail)) ||
+			precedingTokenIsNumber(stem, loc) {
+			continue
+		}
+		found = true
+		if !dashTrailerOK(tail) {
 			continue
 		}
 		picked = append(picked, n)
