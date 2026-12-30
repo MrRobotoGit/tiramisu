@@ -49,6 +49,7 @@ func Request(t Target, res engines.SearchResult, c engines.Candidate) library.Ad
 	}
 	req.Title, req.FirstAirDate = res.ShowName, res.FirstAirDate
 	req.Season, req.Episode, req.QualityScore = c.Season, c.Episode, c.QualityScore
+	req.SeasonEpisodeCounts = res.SeasonEpisodeCounts
 	return req
 }
 
@@ -69,6 +70,27 @@ func (Source) ShowTitles(ctx context.Context, cfg engines.SearchConfig, tmdbID i
 		return "", "", nil, err
 	}
 	return showName(details), details.FirstAirDate, known, nil
+}
+
+// ShowSeasonEpisodeCounts returns TMDB's episode count per season for the manual
+// add path, which uses it to refuse absolute numbers past a season's run.
+func (Source) ShowSeasonEpisodeCounts(ctx context.Context, cfg engines.SearchConfig, tmdbID int) (map[int]int, error) {
+	details, _, err := engines.NewShowSearcher(cfg).KnownTitles(ctx, tmdbID)
+	if err != nil {
+		return nil, err
+	}
+	return SeasonEpisodeCounts(details), nil
+}
+
+// SeasonEpisodeCounts maps each season number TMDB knows to its episode count.
+func SeasonEpisodeCounts(details *tmdb.TVDetail) map[int]int {
+	counts := map[int]int{}
+	for _, sd := range details.Seasons {
+		if sd.SeasonNumber >= 0 && sd.EpisodeCount > 0 {
+			counts[sd.SeasonNumber] = sd.EpisodeCount
+		}
+	}
+	return counts
 }
 
 func showName(d *tmdb.TVDetail) string {

@@ -18,6 +18,10 @@ var reShowMarker = regexp.MustCompile(`(?i)[\s._\-\[]s\d{1,2}\s*e?\d{0,3}\b|\bs\
 
 var reShowYear = regexp.MustCompile(`\b(19|20)\d{2}\b`)
 
+// reEpisodeTitle matches filenames that start with an episode number instead of
+// the show name, e.g. "Episode 05 - Tryouts.mkv" in an anime pack.
+var reEpisodeTitle = regexp.MustCompile(`(?i)^(?:episode|ep)\.?\s*\d+\b`)
+
 // normalizeShowTitle folds a title down to what two spellings of the same show
 // have in common: accents, punctuation and separators all disappear. Apostrophes
 // are dropped rather than turned into separators, since TMDB writes "It's All Good"
@@ -50,17 +54,115 @@ func isApostrophe(r rune) bool {
 	return false
 }
 
-// showPrefixFromFilename returns the show name a file claims to belong to, or ""
-// when the name carries no usable prefix (a bare "E01.mkv" inside a pack).
-func showPrefixFromFilename(filename string) string {
+// stripLeadingTags drops anime-style release-group tags at the start of a file
+// name, e.g. "[Feibanyama] Black Clover S02E11 …" or "(Group) Show - 11 …".
+// The tag names the release group, not the show, and leaving it in made the
+// prefix "feibanyama black clover", which matched no title and rejected a
+// perfectly good release as not belonging to the show.
+func stripLeadingTags(filename string) string {
+	for {
+		filename = strings.TrimLeft(filename, " ")
+		if filename == "" || (filename[0] != '[' && filename[0] != '(' && filename[0] != '{') {
+			return filename
+		}
+		closer := byte('}')
+		switch filename[0] {
+		case '[':
+			closer = ']'
+		case '(':
+			closer = ')'
+		}
+		i := strings.IndexByte(filename, closer)
+		if i < 0 {
+			return filename
+		}
+		filename = filename[i+1:]
+	}
+}
+
+// showPrefixFromName extracts the normalized show prefix from one spelling of a
+// file name. Leading "Episode NN" / "Ep. NN" names carry the episode title, not
+// the show's, so they have no usable prefix.
+func showPrefixFromName(name string) string {
+	name = strings.TrimLeft(name, " ")
+	if reEpisodeTitle.MatchString(name) {
+		return ""
+	}
+	if m := reShowMarker.FindStringIndex(name); m != nil {
+		name = name[:m[0]]
+	}
+	name = reShowYear.ReplaceAllString(name, " ")
+	return normalizeShowTitle(name)
+}
+
+// titleAfterTags reports whether stripping leading tags leaves a show title.
+// "[Oshi no Ko] - 05 [1080p]" leaves only "- 05 [1080p]", so the bracketed name
+// is the title, not a release-group tag.
+func titleAfterTags(stripped string) bool {
+	s := strings.TrimLeft(stripped, " ._-")
+	if s == "" || reEpisodeTitle.MatchString(s) {
+		return false
+	}
+	// A season/episode marker or a bare episode number at the start is not a title.
+	if reLeadingNumber.MatchString(s) {
+		return false
+	}
+	return showPrefixFromName(s) != ""
+}
+
+var reLeadingNumber = regexp.MustCompile(`^\d{1,4}(?:\.\d+)?(?:v\d+)?\b`)
+
+// showPrefixesFromFilename returns every show prefix a filename can claim: the
+// unstripped reading (so a bracketed title still matches and a bracketed wrong
+// show is still rejected) and the reading with release-group tags stripped when
+// a real title is left after them.
+func showPrefixesFromFilename(filename string) []string {
 	if i := strings.LastIndexByte(filename, '/'); i >= 0 {
 		filename = filename[i+1:]
 	}
-	if m := reShowMarker.FindStringIndex(filename); m != nil {
-		filename = filename[:m[0]]
+	var out []string
+	add := func(p string) {
+		if p == "" {
+			return
+		}
+		for _, q := range out {
+			if q == p {
+				return
+			}
+		}
+		out = append(out, p)
 	}
-	filename = reShowYear.ReplaceAllString(filename, " ")
-	return normalizeShowTitle(filename)
+
+	stripped := stripLeadingTags(filename)
+	// "[Group] Episode 05 - Tryouts": the episode title names no show at all.
+	if stripped != filename && reEpisodeTitle.MatchString(strings.TrimLeft(stripped, " ")) {
+		return nil
+	}
+	raw := showPrefixFromName(filename)
+	if stripped != filename && titleAfterTags(stripped) {
+		add(showPrefixFromName(stripped))
+	}
+	add(raw)
+	return out
+}
+
+// showPrefixFromFilename returns the show name a file claims to belong to, or ""
+// when the name carries no usable prefix (a bare "E01.mkv" inside a pack).
+func showPrefixFromFilename(filename string) string {
+	prefixes := showPrefixesFromFilename(filename)
+	if len(prefixes) == 0 {
+		return ""
+	}
+	// Prefer the stripped reading when there is one; filesMatchShow checks all.
+	if i := strings.LastIndexByte(filename, '/'); i >= 0 {
+		filename = filename[i+1:]
+	}
+	if stripped := stripLeadingTags(filename); stripped != filename && titleAfterTags(stripped) {
+		if p := showPrefixFromName(stripped); p != "" {
+			return p
+		}
+	}
+	return prefixes[len(prefixes)-1]
 }
 
 // titlesMatch accepts a prefix that equals a known title or extends it with more
@@ -99,14 +201,16 @@ func filesMatchShow(filenames []string, knownTitles []string) (matched, decidabl
 	}
 
 	for _, f := range filenames {
-		prefix := showPrefixFromFilename(f)
-		if prefix == "" {
+		prefixes := showPrefixesFromFilename(f)
+		if len(prefixes) == 0 {
 			continue
 		}
 		decidable = true
-		for _, k := range normKnown {
-			if titlesMatch(prefix, k) {
-				return true, true
+		for _, prefix := range prefixes {
+			for _, k := range normKnown {
+				if titlesMatch(prefix, k) {
+					return true, true
+				}
 			}
 		}
 	}

@@ -40,7 +40,14 @@ same rule as the sync: every error removes the torrent it added, so a failed
 call leaves nothing behind.
 
 For TV, `first_air_date` puts the year in the series folder, and `quality_score`
-is what the next sync compares against before replacing the episode. `imdb` is
+is what the next sync compares against before replacing the episode. Manual adds
+also read anime-style names without a season (`Episode 05`, `Show - 01`,
+`Show - 01v2`) and season folders such as `Show S01/`. Because such a number can
+be absolute, pass `season_episode_count` (the requested season's episode count)
+or `season_episode_counts` (a map of season number to episode count) to refuse
+numbers past that count: without it `Show - 25` requested as season 2 is filed as
+`S02E25`. Explicit `SxxEyy` tags are not capped, and ambiguous names (`.5`,
+OVAs, `NCOP`/`NCED`) are always ignored. `imdb` is
 written into movie stubs only; episode stubs carry no id, the same convention
 the sync follows. `magnet` can replace `hash`; `is_4k`, `file_index` and
 `quality_score` override what would otherwise be inferred, and `metadata_wait`

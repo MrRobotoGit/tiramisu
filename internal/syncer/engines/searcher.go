@@ -77,15 +77,16 @@ type SeasonStatus struct {
 }
 
 type SearchResult struct {
-	Candidates   []Candidate          `json:"candidates"`
-	Complete     bool                 `json:"complete"`
-	HadRaw       bool                 `json:"had_raw"`
-	Raw          int                  `json:"raw,omitempty"`    // movies: releases found before the gates
-	RawBy        map[string]int       `json:"raw_by,omitempty"` // movies: what each source returned
-	Seasons      map[int]SeasonStatus `json:"seasons,omitempty"`
-	ShowName     string               `json:"show_name,omitempty"`
-	FirstAirDate string               `json:"first_air_date,omitempty"`
-	KnownTitles  []string             `json:"-"`
+	Candidates          []Candidate          `json:"candidates"`
+	Complete            bool                 `json:"complete"`
+	HadRaw              bool                 `json:"had_raw"`
+	Raw                 int                  `json:"raw,omitempty"`    // movies: releases found before the gates
+	RawBy               map[string]int       `json:"raw_by,omitempty"` // movies: what each source returned
+	Seasons             map[int]SeasonStatus `json:"seasons,omitempty"`
+	ShowName            string               `json:"show_name,omitempty"`
+	FirstAirDate        string               `json:"first_air_date,omitempty"`
+	KnownTitles         []string             `json:"-"`
+	SeasonEpisodeCounts map[int]int          `json:"season_episode_counts,omitempty"`
 }
 
 func searchLogger(cfg SearchConfig) *log.Logger {
@@ -270,9 +271,16 @@ func (s *ShowSearcher) Search(ctx context.Context, imdb string, tmdbID int, seas
 	streams, searched := s.engine.getStreams(ctx, imdb, tmdbID, name, details, seasons...)
 	sort.SliceStable(streams, func(i, j int) bool { return streams[i].Priority > streams[j].Priority })
 
+	counts := map[int]int{}
+	for _, sd := range details.Seasons {
+		if sd.SeasonNumber >= 0 && sd.EpisodeCount > 0 {
+			counts[sd.SeasonNumber] = sd.EpisodeCount
+		}
+	}
 	out := SearchResult{
 		Candidates: []Candidate{}, Seasons: map[int]SeasonStatus{}, Complete: len(searched) > 0,
 		ShowName: name, FirstAirDate: details.FirstAirDate, KnownTitles: known,
+		SeasonEpisodeCounts: counts,
 	}
 	for season, st := range searched {
 		out.Seasons[season] = SeasonStatus{Complete: st.Complete, RawSeen: st.RawSeen}

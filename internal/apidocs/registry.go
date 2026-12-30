@@ -74,6 +74,8 @@ var Groups = []Group{
 				{"imdb", "string", false, "Movies: written into the stub"},
 				{"season", "int", false, "TV: required"},
 				{"episode", "int", false, "TV: leave it out for a season pack, which files every file named SxxEyy (seasons taken from the names, specials of season 0 in Season.00) and always answers 201"},
+				{"season_episode_count", "int", false, "TV: episode count of season. Caps season-less anime numbers so Show - 25 requested as season 2 is refused instead of filed as S02E25; explicit SxxEyy tags are not capped"},
+				{"season_episode_counts", "object", false, "TV: map of season number to episode count, for packs across several seasons. season_episode_count covers the requested season when this is omitted"},
 				{"first_air_date", "string", false, "TV: puts the year in the series folder"},
 				{"quality_score", "int", false, "TV: what the next sync compares against before replacing"},
 				{"is_4k", "bool", false, "Movies: overrides the resolution read from release_title"},
