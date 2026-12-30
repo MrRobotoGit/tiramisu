@@ -871,7 +871,7 @@ func (m *Manager) pickFileForEpisode(req AddRequest, files []FileStat) (*FileSta
 	}
 	files = regular
 
-	var exact, seasonless, fallback *FileStat
+	var exact, multi, seasonless, fallback *FileStat
 	recognized := false
 	for i := range files {
 		if !IsVideoFile(files[i].Path) {
@@ -885,8 +885,12 @@ func (m *Manager) pickFileForEpisode(req AddRequest, files []FileStat) (*FileSta
 			continue
 		}
 		if explicit {
-			if exact == nil || files[i].Length > exact.Length {
-				exact = &files[i]
+			if len(episodes) == 1 {
+				if exact == nil || files[i].Length > exact.Length {
+					exact = &files[i]
+				}
+			} else if multi == nil || files[i].Length > multi.Length {
+				multi = &files[i]
 			}
 		} else if seasonless == nil || files[i].Length > seasonless.Length {
 			seasonless = &files[i]
@@ -894,6 +898,9 @@ func (m *Manager) pickFileForEpisode(req AddRequest, files []FileStat) (*FileSta
 	}
 	if exact != nil {
 		return exact, nil
+	}
+	if multi != nil {
+		return multi, nil
 	}
 	if seasonless != nil {
 		return seasonless, nil

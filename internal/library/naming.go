@@ -48,12 +48,13 @@ var (
 	// ParseSeasonEpisode so it never files an absolute number under a made-up season.
 	reEpWord       = regexp.MustCompile(`(?i)\b(?:episode|ep)\b\.?[ ._-]*(\d{1,4})(?:\.(\d+))?(v\d+)?\b`)
 	reEpDash       = regexp.MustCompile(`(?:^|[^A-Za-z0-9])[._\s]*-[._\s]*(\d{1,4})(?:\.(\d+))?(v\d+)?`)
-	reEpCont       = regexp.MustCompile(`(?i)^(?:[ ._-]?[Ee]|[-~][Ee]?)(\d{1,4})`)
+	reEpCont       = regexp.MustCompile(`(?i)^[ ._-]?[Ee](\d{1,4})`)
 	reEpSpecial    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(?:ova|oad|specials?|sp|ncop|nced|creditless)(?:$|[\s._\-\]\)])`)
 	reSeasonFolder = regexp.MustCompile(`(?i)(?:^|[\s._-])(?:season|series|s)[ ._-]?(\d{1,2})(?:$|[\s._-])`)
 	reSeasonInName = regexp.MustCompile(`(?i)(?:^|[\s._-])(?:season|series|s)[ ._-]?(\d{1,2})(?:$|[\s._-])`)
 	reExtraDir     = regexp.MustCompile(`(?i)^(?:extras?|featurettes?|bonus(?:[ ._-]features)?|special[ ._-]features?|behind[ ._-]the[ ._-]scenes|deleted[ ._-]scenes|interviews?|trailers?)$`)
 	reExtraName    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(?:featurette|extras?|behind[ ._-]the[ ._-]scenes|deleted[ ._-]scenes|bloopers?|making[ ._-]of|trailer|interview|sample)(?:$|[\s._\-\]\)])`)
+	reExtraBefore  = regexp.MustCompile(`(?i)(?:^|[\s._-])(?:featurettes?|extras?|behind[ ._-]the[ ._-]scenes|deleted[ ._-]scenes|bloopers?|making[ ._-]of|trailer|interviews?|samples?)$`)
 	reSampleDir    = regexp.MustCompile(`(?i)^samples?$`)
 	reSampleName   = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])samples?(?:$|[\s._\-\]\)])`)
 	reReleaseTrail = regexp.MustCompile(`(?i)^(?:end|fin|final|complete|v\d+|\d{3,4}p|4k|uhd|web(?:-?dl|-?rip)?|webrip|blu-?ray|bd(?:rip)?|hdtv|dvd(?:rip)?|remux|x26[45]|h\.?26[45]|hevc|avc|aac|flac|dual(?:[ ._-]?audio)?|multi|subs?)(?:$|[\s._()\[\]-])`)
@@ -337,7 +338,20 @@ func isBareExtraName(stem string) bool {
 	return reReleaseTrail.MatchString(rest)
 }
 
-// animeTitleIsExtra checks for extras only after an episode marker in names
+// extraBeforeNumber reports whether an extras word is immediately before the
+// dash that introduces an episode number: "Show - Trailer - 05" is an extra,
+// while "Trailer Park Boys - 05" names a show and an episode.
+func extraBeforeNumber(stem string, loc []int) bool {
+	segment := stem[loc[0]:loc[2]]
+	dashRel := strings.LastIndex(segment, "-")
+	if dashRel < 0 {
+		return false
+	}
+	before := strings.TrimRight(stem[:loc[0]+dashRel], " ._-")
+	return reExtraBefore.MatchString(before)
+}
+
+// animeTitleIsExtra checks for extras around an episode marker in names
 // without SxxEyy: the show name itself may start with Extras or Trailer.
 func animeTitleIsExtra(stem string) bool {
 	if m := reEpWord.FindStringIndex(stem); m != nil {
@@ -345,7 +359,7 @@ func animeTitleIsExtra(stem string) bool {
 	}
 	if locs := reEpDash.FindAllStringSubmatchIndex(stem, -1); len(locs) > 0 {
 		for _, loc := range locs {
-			if reExtraName.MatchString(stem[loc[1]:]) {
+			if extraBeforeNumber(stem, loc) || reExtraName.MatchString(stem[loc[1]:]) {
 				return true
 			}
 		}

@@ -146,6 +146,10 @@ func TestParseManualEpisode(t *testing.T) {
 		{"Show - 05 - The Title.mkv", 1, nil, 1, 5},
 		{"Show - 05 - 24 Hours Later.mkv", 1, nil, 1, 5},
 		{"Mob Psycho 100 - 05.mkv", 1, nil, 1, 5},
+		{"Show - Trailer - 05 [1080p].mkv", 1, nil, 0, 0},
+		{"Show - Extras - 05 [1080p].mkv", 1, nil, 0, 0},
+		{"Show Interview - 05 [1080p].mkv", 1, nil, 0, 0},
+		{"Show Sample - 05 [1080p].mkv", 1, nil, 0, 0},
 		{"Show - 1080p.mkv", 1, nil, 0, 0},
 		{"The Daily Show - 2026-12-15.mkv", 1, nil, 0, 0},
 		{"Trailer Park Boys - Pilot.mkv", 1, nil, 0, 0},
@@ -201,6 +205,9 @@ func TestParseManualEpisodesDouble(t *testing.T) {
 	}
 	if _, eps, _, _, ok := parseManualEpisodes("Show.S01E05-1080p.mkv", 1, nil); !ok || len(eps) != 1 {
 		t.Errorf("resolution after dash must not become an episode: got %v ok %v", eps, ok)
+	}
+	if _, eps, _, _, ok := parseManualEpisodes("Show.S01E05-13 Hours.mkv", 1, nil); !ok || len(eps) != 1 || eps[0] != 5 {
+		t.Errorf("a title number without E must not expand the episode: got %v ok %v", eps, ok)
 	}
 	_, eps, _, _, ok := parseManualEpisodes("Show.S01E01-E04.1080p.mkv", 1, nil)
 	if !ok || len(eps) != 4 || eps[0] != 1 || eps[3] != 4 {
@@ -323,5 +330,25 @@ func TestPickFileForEpisodeStrict(t *testing.T) {
 	picked, err = m.pickFileForEpisode(req, []FileStat{{ID: 1, Path: "Show.S01E01-E04.1080p.mkv", Length: 500}})
 	if err != nil || picked.ID != 1 {
 		t.Fatalf("E03 should match S01E01-E04: got %+v, err %v", picked, err)
+	}
+
+	// A single-episode file beats a range covering the same episode.
+	req = AddRequest{Season: 1, Episode: 3}
+	picked, err = m.pickFileForEpisode(req, []FileStat{
+		{ID: 1, Path: "Show.S01E01-E04.1080p.mkv", Length: 1000},
+		{ID: 2, Path: "Show.S01E03.1080p.mkv", Length: 500},
+	})
+	if err != nil || picked.ID != 2 {
+		t.Fatalf("single E03 should beat a larger range covering E03: got %+v, err %v", picked, err)
+	}
+
+	// A number in the title without its own E must not steal the next episode.
+	req = AddRequest{Season: 1, Episode: 6}
+	picked, err = m.pickFileForEpisode(req, []FileStat{
+		{ID: 1, Path: "Show S01E05-13 Hours.mkv", Length: 1000},
+		{ID: 2, Path: "Show S01E06.mkv", Length: 500},
+	})
+	if err != nil || picked.ID != 2 {
+		t.Fatalf("E06 file should win over a larger S01E05 title-number file: got %+v, err %v", picked, err)
 	}
 }
