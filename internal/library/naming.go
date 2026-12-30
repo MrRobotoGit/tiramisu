@@ -264,25 +264,36 @@ func pathParts(path string) (dirs []string, base string) {
 	return parts[:len(parts)-1], parts[len(parts)-1]
 }
 
-func hasSampleDir(dirs []string) bool {
-	for _, dir := range dirs {
-		if reSampleDir.MatchString(strings.TrimSpace(dir)) {
-			return true
+// dirIsShowRoot reports whether a first directory with a name like "Extras" is
+// really the show's own folder, as in "Extras/S01/Extras.S01E02.mkv".
+func dirIsShowRoot(dir, stem string) bool {
+	d := reNonWord.ReplaceAllString(strings.ToLower(strings.TrimSpace(dir)), "")
+	s := reNonWord.ReplaceAllString(strings.ToLower(stem), "")
+	return d != "" && s != "" && strings.HasPrefix(s, d)
+}
+
+func hasSampleDir(dirs []string, stem string) bool {
+	for i, dir := range dirs {
+		if !reSampleDir.MatchString(strings.TrimSpace(dir)) {
+			continue
 		}
+		if i == 0 && dirIsShowRoot(dir, stem) {
+			continue
+		}
+		return true
 	}
 	return false
 }
 
-// hasExtraDir skips the first directory: a show can itself be called Extras or
-// Trailers, and its season folder sits under that name.
-func hasExtraDir(dirs []string) bool {
+func hasExtraDir(dirs []string, stem string) bool {
 	for i, dir := range dirs {
-		if i == 0 {
+		if !reExtraDir.MatchString(strings.TrimSpace(dir)) {
 			continue
 		}
-		if reExtraDir.MatchString(strings.TrimSpace(dir)) {
-			return true
+		if i == 0 && dirIsShowRoot(dir, stem) {
+			continue
 		}
+		return true
 	}
 	return false
 }
@@ -292,20 +303,20 @@ func hasExtraDir(dirs []string) bool {
 // behind-the-scenes clip as an episode.
 func isExtraPath(path string) bool {
 	dirs, base := pathParts(path)
-	if hasSampleDir(dirs) || hasExtraDir(dirs) {
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	if hasSampleDir(dirs, stem) || hasExtraDir(dirs, stem) {
 		return true
 	}
-	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	return reExtraName.MatchString(stem)
 }
 
 // explicitIsExtra checks only what may exclude a file with a valid SxxEyy: an
-// extras or sample folder (after the show folder), or a sample in the release
-// tags. Ordinary titles like Trailer Park Boys or an episode named Interview are
-// legitimate episodes.
+// extras or sample folder (unless the first folder is the show's own name), or
+// a sample in the release tags. Ordinary titles like Trailer Park Boys or an
+// episode named Interview are legitimate episodes.
 func explicitIsExtra(path, stem string, matchEnd int) bool {
 	dirs, _ := pathParts(path)
-	if hasSampleDir(dirs) || hasExtraDir(dirs) {
+	if hasSampleDir(dirs, stem) || hasExtraDir(dirs, stem) {
 		return true
 	}
 	return reSampleName.MatchString(stem[matchEnd:])
