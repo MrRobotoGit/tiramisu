@@ -265,11 +265,23 @@ func pathParts(path string) (dirs []string, base string) {
 }
 
 // dirIsShowRoot reports whether a first directory with a name like "Extras" is
-// really the show's own folder, as in "Extras/S01/Extras.S01E02.mkv".
+// really the show's own folder, as in "Extras/S01/Extras.S01E02.mkv". A folder
+// carrying a year or season suffix ("Interview with the Vampire (2022)") still
+// matches the episode file name.
 func dirIsShowRoot(dir, stem string) bool {
 	d := reNonWord.ReplaceAllString(strings.ToLower(strings.TrimSpace(dir)), "")
 	s := reNonWord.ReplaceAllString(strings.ToLower(stem), "")
-	return d != "" && s != "" && strings.HasPrefix(s, d)
+	if d == "" || s == "" {
+		return false
+	}
+	if strings.HasPrefix(s, d) || strings.HasPrefix(d, s) {
+		return true
+	}
+	common := 0
+	for common < len(d) && common < len(s) && d[common] == s[common] {
+		common++
+	}
+	return common >= 4 && common >= len(d)-6
 }
 
 func hasSampleDir(dirs []string, stem string) bool {

@@ -158,6 +158,7 @@ func TestParseManualEpisode(t *testing.T) {
 		{"Sheriff.Country.S01E06.Exit.Interview.2160p.mkv", 1, nil, 1, 6},
 		{"Extras/S01/Extras.S01E02.mkv", 1, nil, 1, 2},
 		{"Extras/S01/Show.S01E02.mkv", 1, nil, 0, 0},
+		{"Interview with the Vampire (2022)/S01/Interview.with.the.Vampire.S01E05.mkv", 1, nil, 1, 5},
 		{"Show/Extras/Show.S01E05.mkv", 1, nil, 0, 0},
 		{"Sample/S01/Sample.S01E01.mkv", 1, nil, 1, 1},
 		{"Show.S01E05.Sample.mkv", 1, nil, 0, 0},
