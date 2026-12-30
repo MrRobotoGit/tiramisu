@@ -15,7 +15,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
+
+const maxMovieTitleBytes = 180
 
 var (
 	reHDR   = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])hdr(?:$|[^A-Za-z0-9])|hdr10\+?`)
@@ -49,7 +55,32 @@ type MovieName struct {
 	Hash         string
 }
 
+// SanitizeMovieName turns a title into a safe filename component, keeping Unicode
+// letters so media servers can read the title from the stub filename (NFC required).
 func SanitizeMovieName(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range norm.NFC.String(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || r == '.' || r == '_' || r == '-' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	clean := strings.Trim(reUnderscores.ReplaceAllString(b.String(), "_"), "_")
+	if len(clean) <= maxMovieTitleBytes {
+		return clean
+	}
+	cut := maxMovieTitleBytes
+	for cut > 0 && !utf8.RuneStart(clean[cut]) {
+		cut--
+	}
+	return strings.TrimRight(clean[:cut], "_")
+}
+
+// legacySanitizeMovieName is the old ASCII-only rule. It is kept for looking up
+// stubs written before accents were preserved.
+func legacySanitizeMovieName(s string) string {
 	s = reMovieUnsafe.ReplaceAllString(s, "_")
 	s = reUnderscores.ReplaceAllString(s, "_")
 	return strings.Trim(s, "_")
