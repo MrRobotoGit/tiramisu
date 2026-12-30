@@ -16,9 +16,12 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
+
+const maxMovieTitleBytes = 180
 
 var (
 	reHDR   = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])hdr(?:$|[^A-Za-z0-9])|hdr10\+?`)
@@ -64,8 +67,15 @@ func SanitizeMovieName(s string) string {
 			b.WriteByte('_')
 		}
 	}
-	clean := reUnderscores.ReplaceAllString(b.String(), "_")
-	return strings.Trim(clean, "_")
+	clean := strings.Trim(reUnderscores.ReplaceAllString(b.String(), "_"), "_")
+	if len(clean) <= maxMovieTitleBytes {
+		return clean
+	}
+	cut := maxMovieTitleBytes
+	for cut > 0 && !utf8.RuneStart(clean[cut]) {
+		cut--
+	}
+	return strings.TrimRight(clean[:cut], "_")
 }
 
 // legacySanitizeMovieName is the old ASCII-only rule. It is kept for looking up
