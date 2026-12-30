@@ -120,6 +120,9 @@ func (s *Store) Bootstrap(files []string) error {
 		}
 		s.logf("[Config] no configuration found: starting from the defaults")
 	}
+	if err := s.stallNoticeOff(); err != nil {
+		return err
+	}
 	doc, _, err := s.Current()
 	if err != nil {
 		return err
@@ -132,6 +135,32 @@ func (s *Store) Bootstrap(files []string) error {
 		}
 	}
 	return nil
+}
+
+// stallNoticeOff turns the stall notice off once in a configuration saved while it was the
+// default; a value saved later stays.
+func (s *Store) stallNoticeOff() error {
+	const done = "stall_notice_off"
+	if _, ok, err := s.db.ConfigMeta(done); ok || err != nil {
+		return err
+	}
+	v, ok, err := s.db.LatestConfigVersion()
+	if !ok || err != nil {
+		return err
+	}
+	if c, err := applyDocument(v.JSON); err == nil && c.StallNotice {
+		c.StallNotice = false
+		d, err := Document(c)
+		if err != nil {
+			return err
+		}
+		// Same source: considerFile reads it to tell a saved configuration from the defaults.
+		if _, _, err := s.Save(d, v.Source, "stall notice off", ""); err != nil {
+			return err
+		}
+		s.logf("[Config] stall_notice set to false: it is off by default now")
+	}
+	return s.db.SetConfigMeta(done, "1")
 }
 
 func fileSHA(data []byte) string {

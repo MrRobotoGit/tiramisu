@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/time/rate"
 
@@ -645,13 +646,15 @@ func (e *WatchlistGoEngine) createMKV(hash, streamTitle string, fileIndex int, f
 }
 
 func cleanFilename(s string) string {
-	s = regexp.MustCompile(`[^a-zA-Z0-9._-]`).ReplaceAllString(s, "_")
-	s = regexp.MustCompile(`_+`).ReplaceAllString(s, "_")
-	s = strings.Trim(s, "_")
-	if len(s) > 90 {
-		s = s[:90]
+	s = library.SanitizeMovieName(s)
+	if len(s) <= 90 {
+		return s
 	}
-	return s
+	cut := 90
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return strings.TrimRight(s[:cut], "_")
 }
 
 func parseFloat(s string) float64 {

@@ -7,16 +7,39 @@ import (
 
 const defaultRefreshDelay = 15 * time.Second
 
+// refreshRequestTimeout bounds each media-server request; a failed targeted update
+// gets its own full-scan attempt with a fresh timeout.
+var refreshRequestTimeout = 30 * time.Second
+
 // MediaServer is the Plex/Jellyfin library refresh. mediaserver.Client implements it.
 type MediaServer interface {
 	RefreshLibrary(ctx context.Context, sectionID int) error
 }
 
-// scheduleRefresh asks the media server to rescan a section, coalescing the requests of
-// a burst of adds into one: a client filing a whole filmography must not make Plex
-// rescan once per title. A stub is invisible to the media server until it rescans, so
-// this is part of the add, not an extra.
-func (m *Manager) scheduleRefresh(section int) {
+// PathRefresher is implemented by media servers that can scan specific paths instead of the whole library.
+type PathRefresher interface {
+	UpdatePaths(ctx context.Context, paths []string) error
+}
+
+type refreshState struct {
+	running bool
+	full    bool
+	paths   map[string]bool
+	queued  bool
+}
+
+func mediaPaths(files []AddedFile) []string {
+	paths := make([]string, 0, len(files))
+	for _, file := range files {
+		if file.FusePath != "" {
+			paths = append(paths, file.FusePath)
+		}
+	}
+	return paths
+}
+
+// scheduleRefresh coalesces a burst of adds per section and targets added paths when supported.
+func (m *Manager) scheduleRefresh(section int, paths ...string) {
 	if m.cfg.MediaServer == nil {
 		return
 	}
@@ -24,48 +47,78 @@ func (m *Manager) scheduleRefresh(section int) {
 	if delay <= 0 {
 		delay = defaultRefreshDelay
 	}
-
+	clean := 0
 	m.mu.Lock()
-	if m.refreshPending == nil {
-		m.refreshPending = map[int]bool{}
-		m.refreshDirty = map[int]bool{}
+	if m.refreshes == nil {
+		m.refreshes = map[int]*refreshState{}
 	}
-	if m.refreshPending[section] {
-		// A scan for this section is already coming. If it is the one being waited
-		// for, it will cover this request too; if it is already running, it cannot,
-		// so mark the section dirty and let it schedule another when it finishes.
-		// Dropping the request is how a remove and the add that replaces it end up
-		// sharing one scan that saw only half the change.
-		m.refreshDirty[section] = true
+	state := m.refreshes[section]
+	if state == nil {
+		state = &refreshState{paths: map[string]bool{}}
+		m.refreshes[section] = state
+	}
+	for _, p := range paths {
+		if p != "" {
+			state.paths[p] = true
+			clean++
+		}
+	}
+	if clean == 0 {
+		state.full = true
+	}
+	if state.running {
+		state.queued = true
 		m.mu.Unlock()
 		return
 	}
-	m.refreshPending[section] = true
+	state.running = true
 	m.mu.Unlock()
+	go m.runRefresh(section, state, delay)
+}
 
-	go func() {
+func (m *Manager) runRefresh(section int, state *refreshState, delay time.Duration) {
+	for {
 		time.Sleep(delay)
-
-		// Requests that arrived during the wait are covered by the scan below.
 		m.mu.Lock()
-		delete(m.refreshDirty, section)
+		paths := make([]string, 0, len(state.paths))
+		for p := range state.paths {
+			paths = append(paths, p)
+		}
+		state.paths = map[string]bool{}
+		full := state.full
+		state.full = false
+		state.queued = false
 		m.mu.Unlock()
 
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		err := m.cfg.MediaServer.RefreshLibrary(ctx, section)
-
-		m.mu.Lock()
-		delete(m.refreshPending, section)
-		again := m.refreshDirty[section]
-		delete(m.refreshDirty, section)
-		m.mu.Unlock()
-
-		if err != nil {
+		if err := m.applyRefresh(section, paths, full); err != nil {
 			m.cfg.Logger.Printf("[LibraryAPI] WARNING: library refresh failed: %v", err)
 		}
-		if again {
-			m.scheduleRefresh(section)
+
+		m.mu.Lock()
+		if !state.queued && len(state.paths) == 0 && !state.full {
+			delete(m.refreshes, section)
+			m.mu.Unlock()
+			return
 		}
-	}()
+		state.queued = false
+		m.mu.Unlock()
+	}
+}
+
+func (m *Manager) applyRefresh(section int, paths []string, full bool) error {
+	if !full && len(paths) > 0 {
+		if refresher, ok := m.cfg.MediaServer.(PathRefresher); ok {
+			ctx, cancel := context.WithTimeout(context.Background(), refreshRequestTimeout)
+			err := refresher.UpdatePaths(ctx, paths)
+			cancel()
+			if err == nil {
+				m.cfg.Logger.Printf("[LibraryAPI] Media paths updated: %d path(s)", len(paths))
+				return nil
+			}
+			m.cfg.Logger.Printf("[LibraryAPI] WARNING: targeted refresh failed: %v; falling back to full scan", err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), refreshRequestTimeout)
+	defer cancel()
+	return m.cfg.MediaServer.RefreshLibrary(ctx, section)
 }

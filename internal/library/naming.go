@@ -15,7 +15,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
+
+const maxMovieTitleBytes = 180
 
 var (
 	reHDR   = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9])hdr(?:$|[^A-Za-z0-9])|hdr10\+?`)
@@ -42,10 +48,14 @@ var (
 	// ParseSeasonEpisode so it never files an absolute number under a made-up season.
 	reEpWord       = regexp.MustCompile(`(?i)\b(?:episode|ep)\b\.?[ ._-]*(\d{1,4})(?:\.(\d+))?(v\d+)?\b`)
 	reEpDash       = regexp.MustCompile(`(?:^|[^A-Za-z0-9])[._\s]*-[._\s]*(\d{1,4})(?:\.(\d+))?(v\d+)?`)
-	reEpSpecial    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(?:ova|oad|specials?|sp)(?:$|[\s._\-\]\)])`)
-	reSeasonFolder = regexp.MustCompile(`(?i)^(?:season|series|s)[ ._-]*(\d{1,2})$`)
-	reExtraDir     = regexp.MustCompile(`(?i)^(?:extras?|featurettes?|bonus(?:[ ._-]features)?|special[ ._-]features?|behind[ ._-]the[ ._-]scenes|deleted[ ._-]scenes|interviews?|trailers?|samples?)$`)
+	reEpCont       = regexp.MustCompile(`(?i)^(?:[ ._-]?[Ee]|[-~][Ee]?)(\d{1,4})`)
+	reEpSpecial    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(?:ova|oad|specials?|sp|ncop|nced|creditless)(?:$|[\s._\-\]\)])`)
+	reSeasonFolder = regexp.MustCompile(`(?i)(?:^|[\s._-])(?:season|series|s)[ ._-]?(\d{1,2})(?:$|[\s._-])`)
+	reSeasonInName = regexp.MustCompile(`(?i)(?:^|[\s._-])(?:season|series|s)[ ._-]?(\d{1,2})(?:$|[\s._-])`)
+	reExtraDir     = regexp.MustCompile(`(?i)^(?:extras?|featurettes?|bonus(?:[ ._-]features)?|special[ ._-]features?|behind[ ._-]the[ ._-]scenes|deleted[ ._-]scenes|interviews?|trailers?)$`)
 	reExtraName    = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(?:featurette|extras?|behind[ ._-]the[ ._-]scenes|deleted[ ._-]scenes|bloopers?|making[ ._-]of|trailer|interview|sample)(?:$|[\s._\-\]\)])`)
+	reSampleDir    = regexp.MustCompile(`(?i)^samples?$`)
+	reSampleName   = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])samples?(?:$|[\s._\-\]\)])`)
 	reReleaseTrail = regexp.MustCompile(`(?i)^(?:end|fin|final|complete|v\d+|\d{3,4}p|4k|uhd|web(?:-?dl|-?rip)?|webrip|blu-?ray|bd(?:rip)?|hdtv|dvd(?:rip)?|remux|x26[45]|h\.?26[45]|hevc|avc|aac|flac|dual(?:[ ._-]?audio)?|multi|subs?)(?:$|[\s._()\[\]-])`)
 )
 
@@ -59,7 +69,32 @@ type MovieName struct {
 	Hash         string
 }
 
+// SanitizeMovieName turns a title into a safe filename component, keeping Unicode
+// letters so media servers can read the title from the stub filename (NFC required).
 func SanitizeMovieName(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range norm.NFC.String(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || r == '.' || r == '_' || r == '-' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	clean := strings.Trim(reUnderscores.ReplaceAllString(b.String(), "_"), "_")
+	if len(clean) <= maxMovieTitleBytes {
+		return clean
+	}
+	cut := maxMovieTitleBytes
+	for cut > 0 && !utf8.RuneStart(clean[cut]) {
+		cut--
+	}
+	return strings.TrimRight(clean[:cut], "_")
+}
+
+// legacySanitizeMovieName is the old ASCII-only rule. It is kept for looking up
+// stubs written before accents were preserved.
+func legacySanitizeMovieName(s string) string {
 	s = reMovieUnsafe.ReplaceAllString(s, "_")
 	s = reUnderscores.ReplaceAllString(s, "_")
 	return strings.Trim(s, "_")
@@ -154,45 +189,152 @@ func EpisodeKey(show string, season, episode int) string {
 }
 
 // ParseSeasonEpisode reads S01E05 (also s01.e05) or 1x05 out of a filename, returning 0,0 when the
-// name carries neither.
+// name carries neither. A resolution or codec pair such as 1920x1080 or AAC2.0x264 is not an episode.
 func ParseSeasonEpisode(filename string) (int, int) {
-	for _, re := range []*regexp.Regexp{reEpSxxExx, reEpNxN} {
-		if m := re.FindStringSubmatch(filename); len(m) >= 3 {
-			season, _ := strconv.Atoi(m[1])
-			episode, _ := strconv.Atoi(m[2])
+	if m := reEpSxxExx.FindStringSubmatch(filename); len(m) >= 3 {
+		season, _ := strconv.Atoi(m[1])
+		episode, _ := strconv.Atoi(m[2])
+		return season, episode
+	}
+	for _, m := range reEpNxN.FindAllStringSubmatch(filename, -1) {
+		if len(m) < 3 {
+			continue
+		}
+		season, _ := strconv.Atoi(m[1])
+		episode, _ := strconv.Atoi(m[2])
+		if validNxN(season, episode) {
 			return season, episode
 		}
 	}
 	return 0, 0
 }
 
-// isExtraPath reports whether a path sits in an extras folder or names an extra in
-// its filename. Manual adds must not file a behind-the-scenes clip as an episode.
-func isExtraPath(path string) bool {
+// validNxN rejects resolution and codec spellings: 1920x1080 has a season-like first number
+// far past any real season, and AAC2.0x264 carries the codec as 0x264.
+func validNxN(season, episode int) bool {
+	return season >= 1 && season <= 99 && episode >= 1 && episode <= 999
+}
+
+func isWordByte(b byte) bool {
+	return b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+}
+
+// parseExplicitEpisodes reads SxxEyy (including double episodes S01E05E06 / S01E05-E06)
+// and the 1x05 form. It returns the offset just past the first episode tag so a
+// trailing "sample" can be checked without looking at the show's title.
+func parseExplicitEpisodes(stem string) (season int, episodes []int, matchEnd int, found bool) {
+	if loc := reEpSxxExx.FindStringSubmatchIndex(stem); loc != nil {
+		season, _ = strconv.Atoi(stem[loc[2]:loc[3]])
+		first, _ := strconv.Atoi(stem[loc[4]:loc[5]])
+		if first <= 0 {
+			return 0, nil, loc[1], true
+		}
+		episodes = append(episodes, first)
+		rest := stem[loc[1]:]
+		for {
+			m := reEpCont.FindStringSubmatchIndex(rest)
+			if m == nil || m[0] != 0 {
+				break
+			}
+			after := rest[m[1]:]
+			if after != "" && isWordByte(after[0]) {
+				break // "S01E05-1080p": 1080 is a resolution, not an episode
+			}
+			n, _ := strconv.Atoi(rest[m[2]:m[3]])
+			if n <= 0 || n == episodes[len(episodes)-1] {
+				break
+			}
+			episodes = append(episodes, n)
+			rest = after
+		}
+		return season, episodes, loc[1], true
+	}
+	for _, loc := range reEpNxN.FindAllStringSubmatchIndex(stem, -1) {
+		season, _ = strconv.Atoi(stem[loc[2]:loc[3]])
+		episode, _ := strconv.Atoi(stem[loc[4]:loc[5]])
+		if validNxN(season, episode) {
+			return season, []int{episode}, loc[1], true
+		}
+	}
+	return 0, nil, 0, false
+}
+
+func pathParts(path string) (dirs []string, base string) {
 	parts := strings.Split(filepath.ToSlash(path), "/")
-	for _, dir := range parts[:len(parts)-1] {
+	return parts[:len(parts)-1], parts[len(parts)-1]
+}
+
+func hasSampleDir(dirs []string) bool {
+	for _, dir := range dirs {
+		if reSampleDir.MatchString(strings.TrimSpace(dir)) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasExtraDir skips the first directory: a show can itself be called Extras or
+// Trailers, and its season folder sits under that name.
+func hasExtraDir(dirs []string) bool {
+	for i, dir := range dirs {
+		if i == 0 {
+			continue
+		}
 		if reExtraDir.MatchString(strings.TrimSpace(dir)) {
 			return true
 		}
 	}
-	base := parts[len(parts)-1]
+	return false
+}
+
+// isExtraPath reports whether a path without an explicit SxxEyy sits in an extras
+// folder or names an extra in its filename. Manual adds must not file a
+// behind-the-scenes clip as an episode.
+func isExtraPath(path string) bool {
+	dirs, base := pathParts(path)
+	if hasSampleDir(dirs) || hasExtraDir(dirs) {
+		return true
+	}
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	return reExtraName.MatchString(stem)
 }
 
-// seasonFromFolders returns the season named by the innermost "Season N" (or "S02")
-// directory, or 0 when the path has none.
-func seasonFromFolders(path string) int {
-	parts := strings.Split(filepath.ToSlash(path), "/")
-	season := 0
-	for _, dir := range parts[:len(parts)-1] {
+// explicitIsExtra checks only what may exclude a file with a valid SxxEyy: an
+// extras or sample folder (after the show folder), or a sample in the release
+// tags. Ordinary titles like Trailer Park Boys or an episode named Interview are
+// legitimate episodes.
+func explicitIsExtra(path, stem string, matchEnd int) bool {
+	dirs, _ := pathParts(path)
+	if hasSampleDir(dirs) || hasExtraDir(dirs) {
+		return true
+	}
+	return reSampleName.MatchString(stem[matchEnd:])
+}
+
+// seasonFromFolders returns the season named by the innermost "Season N",
+// "Show S01" or "Show Season 1" directory.
+func seasonFromFolders(path string) (int, bool) {
+	dirs, _ := pathParts(path)
+	season, found := 0, false
+	for _, dir := range dirs {
 		if m := reSeasonFolder.FindStringSubmatch(strings.TrimSpace(dir)); len(m) >= 2 {
 			if n, err := strconv.Atoi(m[1]); err == nil && n >= 0 {
-				season = n
+				season, found = n, true
 			}
 		}
 	}
-	return season
+	return season, found
+}
+
+// seasonFromName reads "Show S2 - 05" / "Show Season 2 - 05" season markers from
+// the file name itself.
+func seasonFromName(stem string) (int, bool) {
+	if m := reSeasonInName.FindStringSubmatch(stem); len(m) >= 2 {
+		if n, err := strconv.Atoi(m[1]); err == nil && n >= 0 {
+			return n, true
+		}
+	}
+	return 0, false
 }
 
 func seasonEpisodeCap(seasonCounts map[int]int, season int) int {
@@ -261,57 +403,66 @@ func parseAnimeEpisode(stem string) (episode int, found bool, ok bool) {
 	return picked[0], true, true
 }
 
-// parseManualEpisode is the shared implementation of ParseManualEpisode and the
-// stricter picker. episodeLike says the filename named an episode even when the
-// value was refused (extra, ambiguous number, OVA, past the season count).
-func parseManualEpisode(path string, seasonHint int, seasonCounts map[int]int) (season, episode int, episodeLike, ok bool) {
-	if isExtraPath(path) {
-		return 0, 0, true, false
-	}
-	base := filepath.Base(path)
+// parseManualEpisodes is the shared implementation of the manual add path.
+// episodes carries every number a double-episode file covers. episodeLike says
+// the filename named an episode even when the value was refused (extra,
+// ambiguous number, OVA, past the season count).
+func parseManualEpisodes(path string, seasonHint int, seasonCounts map[int]int) (season int, episodes []int, explicit, episodeLike, ok bool) {
+	_, base := pathParts(path)
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
-	folderSeason := seasonFromFolders(path)
-	if s, e := ParseSeasonEpisode(stem); e > 0 {
+	if s, eps, matchEnd, found := parseExplicitEpisodes(stem); found {
+		if explicitIsExtra(path, stem, matchEnd) {
+			return 0, nil, true, true, false
+		}
 		if s < 0 || (s == 0 && !reSpecial.MatchString(stem)) {
-			return 0, 0, true, false
+			return 0, nil, true, true, false
 		}
-		if s > 0 {
-			if max := seasonEpisodeCap(seasonCounts, s); max > 0 && e > max {
-				return 0, 0, true, false
-			}
-		}
-		return s, e, true, true
+		return s, eps, true, true, true
+	}
+	if isExtraPath(path) {
+		return 0, nil, false, true, false
 	}
 	if isSpecial(path) || reEpSpecial.MatchString(stem) {
-		return 0, 0, true, false
+		return 0, nil, false, true, false
 	}
-	ep, found, ok := parseAnimeEpisode(stem)
-	if !ok {
-		return 0, 0, found, false
+	ep, found, animeOK := parseAnimeEpisode(stem)
+	if !animeOK {
+		return 0, nil, false, found, false
 	}
-	season = folderSeason
-	if season <= 0 {
+	folderSeason, foldersHaveSeason := seasonFromFolders(path)
+	nameSeason, nameHasSeason := seasonFromName(stem)
+	switch {
+	case foldersHaveSeason:
+		season = folderSeason
+	case nameHasSeason:
+		season = nameSeason
+	default:
 		season = seasonHint
 	}
-	if max := seasonEpisodeCap(seasonCounts, season); max > 0 && ep > max {
-		return 0, 0, true, false
+	known := foldersHaveSeason || nameHasSeason
+	if seasonHint > 0 && known && season != seasonHint {
+		return 0, nil, false, true, false
 	}
-	return season, ep, true, true
+	if max := seasonEpisodeCap(seasonCounts, season); max > 0 && ep > max {
+		return 0, nil, false, true, false
+	}
+	return season, []int{ep}, false, true, true
 }
 
 // ParseManualEpisode reads an episode from a torrent file path for the manual add
 // path (Library API / MCP). It knows S01E05 and 1x05 first (with an explicit S00
-// kept as a special), then anime-style names without a season ("Episode 05",
-// "Show - 01", "Show - 01v2"). A "Season N" folder sets the season for
-// season-less names; otherwise seasonHint applies. Extras, OVA/special markers,
-// fractional numbers and numbers past the season's episode count in seasonCounts
-// are refused rather than guessed.
+// kept as a special, and double tags S01E05E06 matching either number), then
+// anime-style names without a season ("Episode 05", "Show - 01", "Show - 01v2").
+// A season folder or marker ("Season 2", "Show S01", "Show S2 - 05") sets the
+// season and must agree with seasonHint; otherwise seasonHint applies. Extras,
+// OVA/NCOP/NCED markers, fractional numbers and season-less numbers past the
+// season's episode count in seasonCounts are refused rather than guessed.
 func ParseManualEpisode(path string, seasonHint int, seasonCounts map[int]int) (int, int) {
-	season, episode, _, ok := parseManualEpisode(path, seasonHint, seasonCounts)
-	if !ok {
+	season, episodes, _, _, ok := parseManualEpisodes(path, seasonHint, seasonCounts)
+	if !ok || len(episodes) == 0 {
 		return 0, 0
 	}
-	return season, episode
+	return season, episodes[0]
 }
 
 // PackEpisode is the episode a pack's file names; season 0 is a special. Not ok when it names

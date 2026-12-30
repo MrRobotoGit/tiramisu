@@ -319,8 +319,8 @@ type Config struct {
 	BlockListURL     string `json:"blocklist_url"`
 	// PeerGeoIPEnabled shows each peer's country in the swarm view (DB-IP Lite, downloaded monthly).
 	PeerGeoIPEnabled bool `json:"peer_geoip_enabled"`
-	// StallNotice plays a notice in place of a film whose swarm cannot carry it at startup. On by
-	// default; no Control Panel field: export/import the configuration to turn it off.
+	// StallNotice plays a notice in place of a film whose swarm cannot carry it. Off by default:
+	// once shown it stays until the stop, even if the swarm recovers. No Control Panel field.
 	StallNotice bool `json:"stall_notice"`
 	// BonjourEnabled announces the player API on the LAN as _tiramisu._tcp. Read at startup.
 	BonjourEnabled bool `json:"bonjour_enabled"`
@@ -519,7 +519,7 @@ func defaults() Config {
 		ProxyListenPort:    8080,
 		MetricsPort:        9080,
 		BlockListEnabled:   false,
-		StallNotice:        true,
+		StallNotice:        false,
 		BonjourEnabled:     true,
 		MovieFilenameCheck: "enforce",
 
