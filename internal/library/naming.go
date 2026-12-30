@@ -52,9 +52,8 @@ type MovieName struct {
 	Hash         string
 }
 
-// SanitizeMovieName turns a movie title into a safe filename component while keeping
-// Unicode letters (Jellyfin and Plex read the title from the stub filename). NFC is
-// required by validatePathSyntax, and legacy titles without accents keep the same name.
+// SanitizeMovieName turns a title into a safe filename component, keeping Unicode
+// letters so media servers can read the title from the stub filename (NFC required).
 func SanitizeMovieName(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
