@@ -429,36 +429,21 @@ func dashTrailerOK(rem string) bool {
 
 var reDateTail = regexp.MustCompile(`^[-._]\d{1,2}[-._]\d{1,2}(?:$|[^0-9])`)
 
-// precedingTokenIsNumber reports whether the token just before a dash is pure
-// digits: "Show 105 - 24 Hours Later" is not episode 24 under a title.
-func precedingTokenIsNumber(stem string, loc []int) bool {
-	segment := stem[loc[0]:loc[2]]
-	dashRel := strings.LastIndex(segment, "-")
-	if dashRel < 0 {
-		return false
-	}
-	before := strings.TrimRight(stem[:loc[0]+dashRel], " ._-")
-	if before == "" {
-		return false
-	}
-	token := before[strings.LastIndexAny(before, " ._-")+1:]
-	if token == "" {
-		return false
-	}
-	for i := 0; i < len(token); i++ {
-		if token[i] < '0' || token[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 func resolutionTail(tail string) bool {
 	if tail == "" {
 		return false
 	}
-	if (tail[0] == 'p' || tail[0] == 'i') && (len(tail) == 1 || !isWordByte(tail[1])) {
-		return true
+	if tail[0] == 'p' || tail[0] == 'i' {
+		rest := tail[1:]
+		if rest == "" || !isWordByte(rest[0]) {
+			return true
+		}
+		// Frame-rate suffixes such as 1080p60 are still resolutions.
+		i := 0
+		for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+			i++
+		}
+		return i == 2 && (i == len(rest) || !isWordByte(rest[i]))
 	}
 	if tail[0] == 'x' || tail[0] == 'X' {
 		i := 1
@@ -502,10 +487,9 @@ func parseAnimeEpisode(stem string) (episode int, found bool, ok bool) {
 			continue
 		}
 		tail := stem[end:]
-		// Resolutions, dates and a numbered title before the dash are not
-		// episode markers: ignore them without blocking the unnamed fallback.
-		if resolutionTail(tail) || (len(stem[loc[2]:loc[3]]) == 4 && reDateTail.MatchString(tail)) ||
-			precedingTokenIsNumber(stem, loc) {
+		// Resolutions and dates are not episode markers: ignore them without
+		// blocking the unnamed fallback.
+		if resolutionTail(tail) || (len(stem[loc[2]:loc[3]]) == 4 && reDateTail.MatchString(tail)) {
 			continue
 		}
 		found = true
@@ -513,6 +497,7 @@ func parseAnimeEpisode(stem string) (episode int, found bool, ok bool) {
 			continue
 		}
 		picked = append(picked, n)
+		break // a later dash belongs to the episode title, e.g. "Show - 05 - 24 Hours"
 	}
 	if len(picked) == 0 {
 		return 0, found, false

@@ -144,6 +144,8 @@ func TestParseManualEpisode(t *testing.T) {
 		{"Mr.Robot.0x07.mkv", 1, nil, 0, 7},
 		{"Show 105 - 24 Hours Later.mkv", 1, nil, 0, 0},
 		{"Show - 05 - The Title.mkv", 1, nil, 1, 5},
+		{"Show - 05 - 24 Hours Later.mkv", 1, nil, 1, 5},
+		{"Mob Psycho 100 - 05.mkv", 1, nil, 1, 5},
 		{"Show - 1080p.mkv", 1, nil, 0, 0},
 		{"The Daily Show - 2026-12-15.mkv", 1, nil, 0, 0},
 		{"Trailer Park Boys - Pilot.mkv", 1, nil, 0, 0},
