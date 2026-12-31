@@ -459,7 +459,7 @@ func (m *Manager) Add(ctx context.Context, req AddRequest) (*AddResponse, error)
 	}
 
 	var files []AddedFile
-	var replaced bool
+	var replaced []string
 	if kind == "tv" {
 		files, replaced, err = m.addEpisodes(ctx, req, hash, magnet, info, dropped)
 	} else {
@@ -470,13 +470,7 @@ func (m *Manager) Add(ctx context.Context, req AddRequest) (*AddResponse, error)
 		return nil, err
 	}
 
-	// A replaced episode deleted an old stub, possibly under another folder: only a
-	// full refresh of the section reports that removal to the media server.
-	if replaced {
-		m.scheduleRefresh(m.section(kind))
-	} else {
-		m.scheduleRefresh(m.section(kind), mediaPaths(files)...)
-	}
+	m.scheduleChanges(m.section(kind), mediaPaths(files), replaced)
 	m.cfg.Logger.Printf("[LibraryAPI] Added %s %q (%s): %d file(s)", kind, req.Title, hash[:8], len(files))
 	return &AddResponse{Hash: hash, Title: req.Title, Type: kind, Files: files}, nil
 }
@@ -637,7 +631,8 @@ func (m *Manager) pickFile(index int, files []FileStat) (*FileStat, error) {
 	return best, nil
 }
 
-func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet string, info *TorrentStats, dropped map[string]bool) ([]AddedFile, bool, error) {
+// addEpisodes also returns the FUSE paths of the stubs the new release replaced.
+func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet string, info *TorrentStats, dropped map[string]bool) ([]AddedFile, []string, error) {
 	type episodeFile struct {
 		file    FileStat
 		season  int
@@ -648,7 +643,7 @@ func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet 
 	if req.Episode > 0 {
 		file, err := m.pickFileForEpisode(req, info.FileStats)
 		if err != nil {
-			return nil, false, err
+			return nil, nil, err
 		}
 		wanted = append(wanted, episodeFile{*file, req.Season, req.Episode})
 	} else {
@@ -666,7 +661,7 @@ func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet 
 			}
 		}
 		if len(wanted) == 0 {
-			return nil, false, errf(http.StatusUnprocessableEntity, "no episode file could be named in this torrent")
+			return nil, nil, errf(http.StatusUnprocessableEntity, "no episode file could be named in this torrent")
 		}
 	}
 
@@ -684,7 +679,7 @@ func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet 
 		if req.MissingOnly {
 			path, err := m.episodeStub(req.Title, req.FirstAirDate, req.ShowIMDB, w.season, w.episode)
 			if err != nil {
-				return nil, false, err
+				return nil, nil, err
 			}
 			if path != "" {
 				continue
@@ -694,7 +689,7 @@ func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet 
 	}
 	// A special alone is not what a MissingOnly add is for: it only comes along.
 	if req.MissingOnly && !slices.ContainsFunc(wanted, func(w episodeFile) bool { return w.season > 0 }) {
-		return nil, false, errf(http.StatusConflict, "the library already has every episode of this torrent")
+		return nil, nil, errf(http.StatusConflict, "the library already has every episode of this torrent")
 	}
 
 	sort.Slice(wanted, func(i, j int) bool {
@@ -750,7 +745,7 @@ func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet 
 		prev, ok, err := m.cfg.Registry.GetEpisode(key)
 		if err != nil {
 			rollback()
-			return nil, false, errf(http.StatusServiceUnavailable, "cannot read the registry entry for %s: %v", key, err)
+			return nil, nil, errf(http.StatusServiceUnavailable, "cannot read the registry entry for %s: %v", key, err)
 		}
 		if ok && prev != nil {
 			p.entry, p.hadEntry = *prev, true
@@ -764,7 +759,7 @@ func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet 
 		// whose id is empty, and a series id here takes the episode out of it.
 		if err := WriteStub(path, m.streamURL(hash, w.file.ID), w.file.Length, magnet, ""); err != nil {
 			rollback()
-			return nil, false, errf(http.StatusInternalServerError, "cannot write the stub for S%02dE%02d: %v", w.season, w.episode, err)
+			return nil, nil, errf(http.StatusInternalServerError, "cannot write the stub for S%02dE%02d: %v", w.season, w.episode, err)
 		}
 		out = append(out, AddedFile{
 			Path: path, FusePath: m.fusePath(path), Size: w.file.Length,
@@ -786,7 +781,7 @@ func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet 
 			FilePath: path, Source: "api", Created: time.Now().Unix(), ShowIMDB: showIMDB,
 		}); err != nil {
 			rollback()
-			return nil, false, errf(http.StatusInternalServerError, "cannot register S%02dE%02d: %v", w.season, w.episode, err)
+			return nil, nil, errf(http.StatusInternalServerError, "cannot register S%02dE%02d: %v", w.season, w.episode, err)
 		}
 		// The episode is back on disk: an open gap for it is stale, and a client that
 		// read the gap list and added it here would otherwise keep seeing its own hole.
@@ -798,7 +793,7 @@ func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet 
 	}
 
 	// The pack is complete: now the releases it replaced can go.
-	replaced := false
+	var replaced []string
 	for _, p := range prior {
 		if !p.hadEntry || p.entry.FilePath == "" || p.entry.FilePath == p.path {
 			continue
@@ -809,7 +804,7 @@ func (m *Manager) addEpisodes(ctx context.Context, req AddRequest, hash, magnet 
 			m.cfg.Logger.Printf("[LibraryAPI] WARNING: cannot remove the replaced stub %s: %v", p.entry.FilePath, err)
 			continue
 		}
-		replaced = true
+		replaced = append(replaced, m.fusePath(p.entry.FilePath))
 		if p.entry.Hash != "" && p.entry.Hash != hash {
 			dropped[p.entry.Hash] = true
 		}
@@ -1094,7 +1089,7 @@ func (m *Manager) Remove(ctx context.Context, req RemoveRequest) (*RemoveRespons
 	}
 
 	for _, path := range resp.Removed {
-		m.scheduleRefresh(m.section(m.kindOf(path)))
+		m.scheduleChanges(m.section(m.kindOf(path)), nil, []string{m.fusePath(path)})
 	}
 	m.cfg.Logger.Printf("[LibraryAPI] Removed %d stub(s)", len(resp.Removed))
 	if len(failed) > 0 {

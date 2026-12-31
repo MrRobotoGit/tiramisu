@@ -37,6 +37,7 @@ type TVGoEngine struct {
 	plexToken string
 	plexTVLib int
 	mediasrv  mediaserver.Client
+	changes   mediaserver.Changes
 	tvDir     string
 	stateDir  string
 	limiter   *rate.Limiter
@@ -254,7 +255,9 @@ func (e *TVGoEngine) removeStub(ctx context.Context, path, hash string) {
 // removeStubFile drops the stub without touching the engine, for callers that share one
 // torrent across several stubs and drop it once.
 func (e *TVGoEngine) removeStubFile(path string) {
-	if err := library.RemoveStub(path); err != nil && e.logger != nil {
+	if err := library.RemoveStub(path); err == nil {
+		e.changes.Removed(e.tvDir, path)
+	} else if e.logger != nil {
 		e.logger.Printf("[TVSync] WARNING: failed to remove %s: %v", filepath.Base(path), err)
 	}
 	if e.invalidatePath != nil {
@@ -298,6 +301,14 @@ func (e *TVGoEngine) isHashBlacklisted(hash string) bool {
 }
 
 func (e *TVGoEngine) Name() string { return "tv" }
+
+// notifyMediaServer tells Jellyfin of the changed files; Plex scans its section, when it has
+// an ID and scan is true.
+func (e *TVGoEngine) notifyMediaServer(ctx context.Context, scan bool) {
+	if err := e.changes.Refresh(ctx, e.mediasrv, e.plexTVLib, scan, e.logger.Printf); err != nil {
+		e.logger.Printf("Warning: media server library refresh failed: %v", err)
+	}
+}
 
 func (e *TVGoEngine) Run(ctx context.Context) error {
 	// One run at a time. A Library search in progress is waited for, but a stop request is
@@ -343,11 +354,13 @@ func (e *TVGoEngine) Run(ctx context.Context) error {
 	if err != nil {
 		e.logger.Printf("Discover error: %v", err)
 		e.reapDeadPacks(ctx, deadPacks)
+		e.notifyMediaServer(ctx, false)
 		return fmt.Errorf("discover shows: %w", err)
 	}
 	if len(shows) == 0 {
 		e.logger.Printf("No shows discovered")
 		e.reapDeadPacks(ctx, deadPacks)
+		e.notifyMediaServer(ctx, false)
 		return nil
 	}
 	e.logger.Printf("Discovered %d shows", len(shows))
@@ -389,13 +402,7 @@ func (e *TVGoEngine) Run(ctx context.Context) error {
 	e.logger.Printf("TV sync complete: %d shows, %d episodes created, %d skipped, %d upgrades",
 		e.stats.Shows, e.stats.EpisodesCreated, e.stats.EpisodesSkipped, e.stats.Upgrades)
 
-	// Notify the media server. Plex skips this without a section ID; Jellyfin refreshes
-	// every library and ignores it.
-	if e.stats.EpisodesCreated > 0 {
-		if err := e.mediasrv.RefreshLibrary(context.Background(), e.plexTVLib); err != nil {
-			e.logger.Printf("Warning: media server library refresh failed: %v", err)
-		}
-	}
+	e.notifyMediaServer(ctx, e.stats.EpisodesCreated > 0)
 
 	return nil
 }
@@ -1479,6 +1486,7 @@ func (e *TVGoEngine) processFullpack(ctx context.Context, showName, showIMDB str
 			continue
 		}
 		if e.createMKV(epPath, streamURL, vf.Length, magnet) {
+			e.changes.Created(e.tvDir, epPath)
 			// The new row replaces the old one first, or the old row would still claim
 			// the replaced torrent and the release would keep it.
 			existing, ok := e.registry[key]
@@ -1576,6 +1584,7 @@ func (e *TVGoEngine) processSingle(ctx context.Context, showName, showIMDB strin
 		return 0, true
 	}
 	if e.createMKV(epPath, streamURL, bestFile.Length, magnet) {
+		e.changes.Created(e.tvDir, epPath)
 		existing, ok := e.registry[key]
 		e.registerEpisode(key, stream.QualityScore, hash, epPath, "single", showIMDB)
 		if ok && existing.FilePath != "" && existing.FilePath != epPath {

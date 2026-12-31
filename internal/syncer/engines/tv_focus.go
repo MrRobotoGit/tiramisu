@@ -185,11 +185,7 @@ func (e *TVGoEngine) runFocus(ctx context.Context, req FocusRequest) {
 	}
 	e.logger.Printf("[TVFocus] %s: %d episodes written (%d of them upgrades) in %s", req.Name,
 		e.stats.EpisodesCreated, e.stats.Upgrades, time.Since(t0).Round(time.Second))
-	if e.stats.EpisodesCreated > 0 {
-		if err := e.mediasrv.RefreshLibrary(context.Background(), e.plexTVLib); err != nil {
-			e.logger.Printf("[TVFocus] media server refresh failed: %v", err)
-		}
-	}
+	e.notifyMediaServer(ctx, e.stats.EpisodesCreated > 0)
 }
 
 // focusEntries fills in what the request's paths lack from the registry and the database: the

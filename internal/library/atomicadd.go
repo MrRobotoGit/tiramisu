@@ -389,7 +389,7 @@ func (m *Manager) AddAudio(ctx context.Context, req AddRequest) (*AudioAddRespon
 		m.cfg.PublishAudioPath(batch)
 	}
 	if len(rows) > 0 {
-		m.scheduleRefresh(m.audioSection(intent.Section))
+		m.refreshAudio(intent.Section)
 	}
 	for _, row := range rows {
 		// Published before the cache is dropped: a Readdir racing between the two

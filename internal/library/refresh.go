@@ -21,10 +21,15 @@ type PathRefresher interface {
 	UpdatePaths(ctx context.Context, paths []string) error
 }
 
+// ChangeNotifier is a PathRefresher that can also be told of removed paths.
+type ChangeNotifier interface {
+	UpdateChanges(ctx context.Context, created, removed []string) error
+}
+
 type refreshState struct {
 	running bool
 	full    bool
-	paths   map[string]bool
+	paths   map[string]bool // true when created, false when removed
 	queued  bool
 }
 
@@ -38,8 +43,19 @@ func mediaPaths(files []AddedFile) []string {
 	return paths
 }
 
-// scheduleRefresh coalesces a burst of adds per section and targets added paths when supported.
+// refreshAudio targets the section's whole library folder, never one album: for an artist it
+// knows, Jellyfin finds the albums by tag and would skip a folder it has not read yet.
+func (m *Manager) refreshAudio(section Section) {
+	m.scheduleRefresh(m.audioSection(section), string(section))
+}
+
+// scheduleRefresh targets the added paths when supported; without any it asks for a full scan.
 func (m *Manager) scheduleRefresh(section int, paths ...string) {
+	m.scheduleChanges(section, paths, nil)
+}
+
+// scheduleChanges coalesces a burst of changes per section. For one path the last state wins.
+func (m *Manager) scheduleChanges(section int, created, removed []string) {
 	if m.cfg.MediaServer == nil {
 		return
 	}
@@ -57,7 +73,13 @@ func (m *Manager) scheduleRefresh(section int, paths ...string) {
 		state = &refreshState{paths: map[string]bool{}}
 		m.refreshes[section] = state
 	}
-	for _, p := range paths {
+	for _, p := range removed {
+		if p != "" {
+			state.paths[p] = false
+			clean++
+		}
+	}
+	for _, p := range created {
 		if p != "" {
 			state.paths[p] = true
 			clean++
@@ -80,9 +102,13 @@ func (m *Manager) runRefresh(section int, state *refreshState, delay time.Durati
 	for {
 		time.Sleep(delay)
 		m.mu.Lock()
-		paths := make([]string, 0, len(state.paths))
-		for p := range state.paths {
-			paths = append(paths, p)
+		var created, removed []string
+		for p, isNew := range state.paths {
+			if isNew {
+				created = append(created, p)
+			} else {
+				removed = append(removed, p)
+			}
 		}
 		state.paths = map[string]bool{}
 		full := state.full
@@ -90,11 +116,19 @@ func (m *Manager) runRefresh(section int, state *refreshState, delay time.Durati
 		state.queued = false
 		m.mu.Unlock()
 
-		if err := m.applyRefresh(section, paths, full); err != nil {
+		err := m.applyRefresh(section, created, removed, full)
+		if err != nil {
 			m.cfg.Logger.Printf("[LibraryAPI] WARNING: library refresh failed: %v", err)
 		}
 
 		m.mu.Lock()
+		if err != nil && !state.queued {
+			// These changes reached nobody: the next request scans everything.
+			state.full, state.running = true, false
+			m.mu.Unlock()
+			return
+		}
+		state.full = state.full || err != nil
 		if !state.queued && len(state.paths) == 0 && !state.full {
 			delete(m.refreshes, section)
 			m.mu.Unlock()
@@ -105,14 +139,28 @@ func (m *Manager) runRefresh(section int, state *refreshState, delay time.Durati
 	}
 }
 
-func (m *Manager) applyRefresh(section int, paths []string, full bool) error {
-	if !full && len(paths) > 0 {
-		if refresher, ok := m.cfg.MediaServer.(PathRefresher); ok {
+// pathUpdate is the targeted update for these changes, nil when the server has none.
+func (m *Manager) pathUpdate(created, removed []string) func(context.Context) error {
+	if len(removed) > 0 {
+		if n, ok := m.cfg.MediaServer.(ChangeNotifier); ok {
+			return func(ctx context.Context) error { return n.UpdateChanges(ctx, created, removed) }
+		}
+		return nil
+	}
+	if r, ok := m.cfg.MediaServer.(PathRefresher); ok && len(created) > 0 {
+		return func(ctx context.Context) error { return r.UpdatePaths(ctx, created) }
+	}
+	return nil
+}
+
+func (m *Manager) applyRefresh(section int, created, removed []string, full bool) error {
+	if !full {
+		if update := m.pathUpdate(created, removed); update != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), refreshRequestTimeout)
-			err := refresher.UpdatePaths(ctx, paths)
+			err := update(ctx)
 			cancel()
 			if err == nil {
-				m.cfg.Logger.Printf("[LibraryAPI] Media paths updated: %d path(s)", len(paths))
+				m.cfg.Logger.Printf("[LibraryAPI] Media paths updated: %d path(s)", len(created)+len(removed))
 				return nil
 			}
 			m.cfg.Logger.Printf("[LibraryAPI] WARNING: targeted refresh failed: %v; falling back to full scan", err)

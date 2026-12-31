@@ -107,11 +107,9 @@ func (m *Manager) Mirror(ctx context.Context, e MirrorEntry) error {
 		drop = !e.HasInfo
 		return errf(http.StatusInternalServerError, "cannot write %s: %v", e.Path, err)
 	}
-	if err := m.registerMirrored(kind, abs, e); err != nil {
-		return err
-	}
-	m.scheduleRefresh(m.section(kind))
-	return nil
+	// Before the registry: a retry after its error finds the stub in place and reports nothing.
+	m.scheduleRefresh(m.section(kind), m.fusePath(abs))
+	return m.registerMirrored(kind, abs, e)
 }
 
 // mirrorExisting accepts the stub already at abs only if it is e's own.
@@ -196,6 +194,6 @@ func (m *Manager) Unmirror(ctx context.Context, rel string) error {
 			m.cfg.Logger.Printf("[LibraryAPI] WARNING: torrent %s not released: %v", hash, err)
 		}
 	}
-	m.scheduleRefresh(m.section(m.kindOf(abs)))
+	m.scheduleChanges(m.section(m.kindOf(abs)), nil, []string{m.fusePath(abs)})
 	return nil
 }

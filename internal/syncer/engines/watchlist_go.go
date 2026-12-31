@@ -39,6 +39,7 @@ type WatchlistGoEngine struct {
 	torrentio  *torrentio.Client
 	prowlarr   *prowlarr.Client
 	mediasrv   mediaserver.Client
+	changes    mediaserver.Changes
 	httpClient *http.Client
 	moviesDir  string
 	plexURL    string
@@ -127,6 +128,16 @@ func (e *WatchlistGoEngine) Name() string { return "watchlist" }
 
 func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 	e.logger.Printf("[WatchlistSync] Starting sync")
+	added := 0
+	// Deferred for the changes a stopped run left; a run stopped now leaves its own to the next.
+	defer func() {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := e.changes.Refresh(ctx, e.mediasrv, e.sectionID, added > 0, e.logger.Printf); err != nil {
+			e.logger.Printf("[WatchlistSync] media server refresh failed: %v", err)
+		}
+	}()
 	items, err := e.fetchWatchlist(ctx)
 	if err != nil {
 		e.logger.Printf("[WatchlistSync] Failed to fetch watchlist: %v", err)
@@ -146,7 +157,6 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 
 	imdbSet, titleIndex := e.buildExistingIndex(ctx)
 
-	added := 0
 	skipped := 0
 
 	for _, item := range items {
@@ -283,6 +293,7 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 				continue
 			}
 
+			e.changes.Created(e.moviesDir, mkvPath)
 			added++
 			mkvCreated = true
 			break
@@ -298,10 +309,6 @@ func (e *WatchlistGoEngine) Run(ctx context.Context) error {
 	}
 
 	e.logger.Printf("[WatchlistSync] Done: %d added, %d skipped", added, skipped)
-	if added > 0 {
-		e.mediasrv.RefreshLibrary(context.Background(), e.sectionID)
-	}
-
 	return nil
 }
 

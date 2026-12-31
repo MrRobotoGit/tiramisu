@@ -94,8 +94,10 @@ type jellyfinUpdates struct {
 
 type jellyfinPathValidation struct {
 	Path   string `json:"Path"`
-	IsFile bool   `json:"IsFile"`
+	IsFile bool   `json:"IsFile,omitempty"` // left out, a file or a folder will do
 }
+
+func (c *JellyfinClient) configured() bool { return c.URL != "" && c.Token != "" }
 
 func (c *JellyfinClient) authorize(req *http.Request) {
 	// Jellyfin 12.0 stopped parsing X-Emby-Token; the MediaBrowser scheme works on 10.x too.
@@ -129,8 +131,8 @@ func (c *JellyfinClient) RefreshLibrary(ctx context.Context, _ int) error {
 	return nil
 }
 
-func (c *JellyfinClient) validatePath(ctx context.Context, path string) error {
-	body, err := json.Marshal(jellyfinPathValidation{Path: path, IsFile: true})
+func (c *JellyfinClient) validatePath(ctx context.Context, path string, isFile bool) error {
+	body, err := json.Marshal(jellyfinPathValidation{Path: path, IsFile: isFile})
 	if err != nil {
 		return err
 	}
@@ -155,7 +157,14 @@ func (c *JellyfinClient) validatePath(ctx context.Context, path string) error {
 
 // UpdatePaths asks Jellyfin to scan only the given relative paths instead of the whole library.
 func (c *JellyfinClient) UpdatePaths(ctx context.Context, paths []string) error {
-	if c.URL == "" || c.Token == "" || len(paths) == 0 {
+	return c.UpdateChanges(ctx, paths, nil)
+}
+
+// UpdateChanges reports created and removed relative paths. Jellyfin answers 204 to any path,
+// so each one is checked first: a created stub or a library folder must exist, a removed path
+// needs its library folder.
+func (c *JellyfinClient) UpdateChanges(ctx context.Context, created, removed []string) error {
+	if !c.configured() || len(created)+len(removed) == 0 {
 		return nil
 	}
 	req, err := http.NewRequestWithContext(
@@ -178,20 +187,39 @@ func (c *JellyfinClient) UpdatePaths(ctx context.Context, paths []string) error 
 		return fmt.Errorf("jellyfin virtual folders: %w", err)
 	}
 
-	updates := make([]jellyfinUpdate, 0, len(paths))
-	seen := make(map[string]bool, len(paths))
-	for _, rel := range paths {
-		mapped, err := jellyfinMediaPath(folders, rel)
+	updates := make([]jellyfinUpdate, 0, len(created)+len(removed))
+	seen := make(map[string]bool, len(created)+len(removed))
+	for _, rel := range created {
+		_, mapped, err := jellyfinMediaPath(folders, rel)
 		if err != nil {
 			return err
 		}
-		if !seen[mapped] {
-			seen[mapped] = true
-			if err := c.validatePath(ctx, mapped); err != nil {
+		if seen[mapped] {
+			continue
+		}
+		seen[mapped] = true
+		if err := c.validatePath(ctx, mapped, strings.EqualFold(path.Ext(mapped), ".mkv")); err != nil {
+			return err
+		}
+		updates = append(updates, jellyfinUpdate{Path: mapped, UpdateType: "Created"})
+	}
+	checked := map[string]bool{}
+	for _, rel := range removed {
+		location, mapped, err := jellyfinMediaPath(folders, rel)
+		if err != nil {
+			return err
+		}
+		if seen[mapped] {
+			continue
+		}
+		seen[mapped] = true
+		if !checked[location] {
+			checked[location] = true
+			if err := c.validatePath(ctx, location, false); err != nil {
 				return err
 			}
-			updates = append(updates, jellyfinUpdate{Path: mapped, UpdateType: "Created"})
 		}
+		updates = append(updates, jellyfinUpdate{Path: mapped, UpdateType: "Deleted"})
 	}
 	body, err := json.Marshal(jellyfinUpdates{Updates: updates})
 	if err != nil {
@@ -216,32 +244,35 @@ func (c *JellyfinClient) UpdatePaths(ctx context.Context, paths []string) error 
 	return nil
 }
 
-func jellyfinMediaPath(folders []jellyfinFolder, rel string) (string, error) {
+// jellyfinMediaPath maps a relative path onto the one library folder of that name, and
+// returns the folder and the full path as Jellyfin sees them. A bare name is the folder itself.
+func jellyfinMediaPath(folders []jellyfinFolder, rel string) (location, full string, err error) {
 	rel = strings.TrimPrefix(strings.ReplaceAll(strings.TrimSpace(rel), "\\", "/"), "/")
-	head, rest, ok := strings.Cut(rel, "/")
-	if !ok || head == "" || rest == "" {
-		return "", fmt.Errorf("jellyfin: invalid media path %q", rel)
+	head, rest, sub := strings.Cut(rel, "/")
+	if head == "" || (sub && rest == "") {
+		return "", "", fmt.Errorf("jellyfin: invalid media path %q", rel)
 	}
 	var matches []string
 	seen := map[string]bool{}
 	for _, folder := range folders {
-		for _, location := range folder.Locations {
-			location = strings.TrimRight(strings.ReplaceAll(strings.TrimSpace(location), "\\", "/"), "/")
-			if location != "" && strings.EqualFold(path.Base(location), head) {
-				mapped := path.Join(location, rest)
+		for _, loc := range folder.Locations {
+			loc = strings.TrimRight(strings.ReplaceAll(strings.TrimSpace(loc), "\\", "/"), "/")
+			if loc != "" && strings.EqualFold(path.Base(loc), head) {
+				mapped := path.Join(loc, rest)
 				if !seen[mapped] {
 					seen[mapped] = true
 					matches = append(matches, mapped)
+					location = loc
 				}
 			}
 		}
 	}
 	switch len(matches) {
 	case 0:
-		return "", fmt.Errorf("jellyfin: no library location for %q", rel)
+		return "", "", fmt.Errorf("jellyfin: no library location for %q", rel)
 	case 1:
-		return matches[0], nil
+		return location, matches[0], nil
 	default:
-		return "", fmt.Errorf("jellyfin: ambiguous library locations for %q: %s", rel, strings.Join(matches, ", "))
+		return "", "", fmt.Errorf("jellyfin: ambiguous library locations for %q: %s", rel, strings.Join(matches, ", "))
 	}
 }

@@ -41,6 +41,7 @@ type MovieGoEngine struct {
 	plexToken string
 	plexLib   int
 	mediasrv  mediaserver.Client
+	changes   mediaserver.Changes
 	moviesDir string
 	stateDir  string
 	limiter   *rate.Limiter
@@ -232,6 +233,8 @@ func NewMovieGoEngine(cfg MovieEngineConfig) *MovieGoEngine {
 func (e *MovieGoEngine) removeStub(ctx context.Context, path, hash string) {
 	if err := library.RemoveStub(path); err != nil {
 		e.logger.Printf("[MovieSync] WARNING: failed to remove %s: %v", filepath.Base(path), err)
+	} else {
+		e.changes.Removed(e.moviesDir, path)
 	}
 	if e.invalidatePath != nil {
 		e.invalidatePath(path)
@@ -439,8 +442,8 @@ func (e *MovieGoEngine) Run(ctx context.Context) error {
 	e.rehydrateMissingTorrents(ctx)
 	e.cleanupOrphanedFiles(ctx)
 
-	// Plex skips this without a section ID; Jellyfin refreshes every library and ignores it.
-	if err := e.mediasrv.RefreshLibrary(context.Background(), e.plexLib); err != nil {
+	// Plex skips this without a section ID; Jellyfin is told only of the changed files.
+	if err := e.changes.Refresh(ctx, e.mediasrv, e.plexLib, true, e.logger.Printf); err != nil {
 		e.logger.Printf("[MovieSync] Warning: media server library refresh failed: %v", err)
 	}
 
@@ -814,6 +817,7 @@ func (e *MovieGoEngine) evaluateTitle(ctx context.Context, imdbID, title, releas
 		streamURL := fmt.Sprintf("%s/stream?link=%s&index=%d&play", e.gostorm.baseURL, hash, bestFile.ID)
 
 		if e.createMKV(mkvPath, streamURL, bestFile.Length, magnet, imdbID) {
+			e.changes.Created(e.moviesDir, mkvPath)
 			// The old release goes only once the new one exists: a failed create no
 			// longer leaves the title with nothing.
 			if existingPath != "" && existingPath != mkvPath {
