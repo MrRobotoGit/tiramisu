@@ -426,6 +426,7 @@ func (cl *Client) NewAnacrolixDhtServer(conn net.PacketConn) (s *dht.Server, err
 	if f := cl.config.ConfigureAnacrolixDhtServer; f != nil {
 		f(&cfg)
 	}
+	cfg.OnQuery = dropDhtQueriesWithoutArguments(cfg.OnQuery)
 	s, err = dht.NewServer(&cfg)
 	if err == nil {
 		go s.TableMaintainer()

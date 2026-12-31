@@ -60,3 +60,16 @@ func (me AnacrolixDhtServerWrapper) Ping(addr *net.UDPAddr) {
 }
 
 var _ DhtServer = AnacrolixDhtServerWrapper{}
+
+// Drops announce_peer and put queries without arguments before dht reads them: v2.24.0 panics on
+// the nil dict (fixed in v2.25.0, anacrolix/dht#86). next is the configured OnQuery, if any.
+func dropDhtQueriesWithoutArguments(
+	next func(*krpc.Msg, net.Addr) bool,
+) func(*krpc.Msg, net.Addr) bool {
+	return func(m *krpc.Msg, source net.Addr) bool {
+		if m.A == nil && (m.Q == "announce_peer" || m.Q == "put") {
+			return false
+		}
+		return next == nil || next(m, source)
+	}
+}

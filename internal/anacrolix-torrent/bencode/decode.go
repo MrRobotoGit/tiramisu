@@ -607,11 +607,22 @@ func (d *Decoder) parseUnmarshaler(v reflect.Value) bool {
 		return false
 	}
 	m := v.Interface().(Unmarshaler)
-	err := m.UnmarshalBencode(d.buf.Bytes())
+	err := callUnmarshaler(m, d.buf.Bytes())
 	if err != nil {
 		panic(&UnmarshalerError{v.Type(), err})
 	}
 	return true
+}
+
+// Unmarshalers from other modules get untrusted input: a panic in one is a decode error. krpc's
+// NodeAddr panics on strings shorter than 2 bytes, which any DHT packet can carry.
+func callUnmarshaler(m Unmarshaler, b []byte) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	return m.UnmarshalBencode(b)
 }
 
 // Returns true if there was a value and it's now stored in 'v', otherwise
